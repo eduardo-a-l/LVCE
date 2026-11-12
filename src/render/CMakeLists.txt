@@ -1,0 +1,5 @@
+add_library(lvce_render render.cpp)
+add_library(lvce::render ALIAS lvce_render)
+target_include_directories(lvce_render PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(lvce_render PUBLIC lvce_core lvce_voicebank PRIVATE lvce_options)
+target_compile_features(lvce_render PUBLIC cxx_std_23)
