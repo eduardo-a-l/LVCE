@@ -44,7 +44,19 @@ int main(int argc, char** argv) {
 
   auto device = lvce::audio::make_device(backend);
   if (!device) {
-    std::cerr << "backend '" << backend << "' is unknown or was not compiled in\n";
+    const bool known = backend == "portaudio" || backend == "rtaudio" || backend == "null";
+    if (known) {
+      std::cerr << "backend '" << backend << "' was not compiled in. Check the CMake output line\n"
+                   "'Audio backends: PortAudio=... RtAudio=...' and any warning above it, install the\n"
+                   "library, set -DCMAKE_PREFIX_PATH if needed, then reset the CMake cache.\n";
+    } else {
+      std::cerr << "unknown backend '" << backend << "' (use portaudio, rtaudio or null)\n";
+    }
+    std::cerr << "available here:";
+    for (const char* b : {"null", "portaudio", "rtaudio"}) {
+      if (lvce::audio::make_device(b)) std::cerr << ' ' << b;
+    }
+    std::cerr << "\n";
     return 2;
   }
 
