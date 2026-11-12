@@ -14,6 +14,7 @@ elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VER
 endif()
 
 option(LVCE_BUILD_TESTS "Build unit tests" ON)
+option(LVCE_BUILD_TOOLS "Build prototype/diagnostic tools" ON)
 option(LVCE_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
 
 include(CheckCXXSourceCompiles)
@@ -34,6 +35,10 @@ else()
 endif()
 
 add_subdirectory(src)
+
+if(LVCE_BUILD_TOOLS)
+  add_subdirectory(tools)
+endif()
 
 if(LVCE_BUILD_TESTS)
   enable_testing()

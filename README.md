@@ -27,6 +27,7 @@ None of them depend on Qt. The desktop application target will be added in a lat
 ## Documentation
 - [Project specification](docs/SPECIFICATION.md)
 - [Dependency and licensing inventory](docs/DEPENDENCIES.md)
+- [Audio backend evaluation](docs/AUDIO_BACKENDS.md)
 
 ## License
 LVCE is licensed under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). See [LICENSE](LICENSE).

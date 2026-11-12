@@ -6,8 +6,8 @@ Candidates only. Each entry must be verified (maintenance, platform support, lic
 |---|---|---|---|---|---|---|
 | Catch2 | 3.7.1 | BSL-1.0 | Unit tests | In use (tests only) | No | No |
 | Qt 6 | TBD | LGPL/GPL per module | Desktop UI | Candidate; per-module audit pending | TBD | No |
-| PortAudio | TBD | MIT-style | Audio I/O | Candidate (vs RtAudio) | TBD | No |
-| RtAudio | TBD | MIT-style | Audio I/O | Candidate (vs PortAudio) | TBD | No |
+| PortAudio | 19.6 (system pkg) | MIT-style (verify) | Audio I/O | Prototype backend (optional); evaluation in docs/AUDIO_BACKENDS.md | TBD | No |
+| RtAudio | 5.2 (system pkg) | MIT-style (verify) | Audio I/O | Prototype backend (optional); evaluation in docs/AUDIO_BACKENDS.md | TBD | No |
 | libsndfile | TBD | LGPL-2.1+ | WAV/audio files | Candidate | TBD | No |
 | yaml-cpp | TBD | MIT | USTX/YAML | Candidate | TBD | No |
 | Worldline | TBD | TBD | Integrated UTAU-style renderer | To investigate | TBD | No |
