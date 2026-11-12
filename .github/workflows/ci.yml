@@ -39,6 +39,10 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLVCE_WARNINGS_AS_ERRORS=ON
       - name: Build
-        run: cmake --build build
+        run: cmake --build build 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure 2>&1 | tee test.log; exit ${PIPESTATUS[0]}
+      - name: Report errors as annotations
+        if: failure()
+        run: |
+          cat build.log test.log 2>/dev/null | grep -E "error|Error|FAILED|undefined reference|Failed" | head -15 | while IFS= read -r l; do echo "::error::${l:0:400}"; done
