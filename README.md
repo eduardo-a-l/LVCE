@@ -28,6 +28,10 @@ None of them depend on Qt. The desktop application target will be added in a lat
 - [Project specification](docs/SPECIFICATION.md)
 - [Dependency and licensing inventory](docs/DEPENDENCIES.md)
 - [Audio backend evaluation](docs/AUDIO_BACKENDS.md)
+- [Voicebank compatibility findings](docs/VOICEBANK_FINDINGS.md)
 
 ## License
 LVCE is licensed under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). See [LICENSE](LICENSE).
+
+## Testing with a real voicebank
+Some integration tests need a locally installed voicebank, which is never stored in the repository. Set `LVCE_TEST_VOICEBANK_TETO` to the folder containing the library's `character.txt`; otherwise those tests are skipped.
