@@ -1,0 +1,5 @@
+add_library(lvce_core core.cpp)
+add_library(lvce::core ALIAS lvce_core)
+target_include_directories(lvce_core PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(lvce_core PUBLIC  PRIVATE lvce_options)
+target_compile_features(lvce_core PUBLIC cxx_std_23)

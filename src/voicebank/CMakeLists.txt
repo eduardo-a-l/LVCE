@@ -1,0 +1,5 @@
+add_library(lvce_voicebank voicebank.cpp)
+add_library(lvce::voicebank ALIAS lvce_voicebank)
+target_include_directories(lvce_voicebank PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(lvce_voicebank PUBLIC lvce_core PRIVATE lvce_options)
+target_compile_features(lvce_voicebank PUBLIC cxx_std_23)

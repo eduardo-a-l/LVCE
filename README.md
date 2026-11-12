@@ -10,3 +10,16 @@ A code-driven desktop environment for virtual vocal synthesis, musical programmi
 - Live-code while audio plays; synthesis runs outside the real-time audio callback.
 - UTAU-compatible voicebanks first, with an architecture open to other backends.
 - Free and local-first.
+
+## Building
+Requires CMake >= 3.25 and a C++23 compiler (GCC >= 13 or Clang >= 17; MSVC support to be validated).
+
+```
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+## Layout
+`include/lvce/<module>` and `src/<module>`: `core`, `lang`, `voicebank`, `phonemizer`, `render`, `audio`, `project`.
+None of them depend on Qt. The desktop application target will be added in a later phase.

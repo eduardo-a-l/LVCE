@@ -1,0 +1,5 @@
+add_library(lvce_phonemizer phonemizer.cpp)
+add_library(lvce::phonemizer ALIAS lvce_phonemizer)
+target_include_directories(lvce_phonemizer PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(lvce_phonemizer PUBLIC lvce_core lvce_voicebank PRIVATE lvce_options)
+target_compile_features(lvce_phonemizer PUBLIC cxx_std_23)

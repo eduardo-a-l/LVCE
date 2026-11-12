@@ -1,0 +1,5 @@
+add_library(lvce_audio audio.cpp)
+add_library(lvce::audio ALIAS lvce_audio)
+target_include_directories(lvce_audio PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(lvce_audio PUBLIC  PRIVATE lvce_options)
+target_compile_features(lvce_audio PUBLIC cxx_std_23)
