@@ -10,6 +10,7 @@ Candidates only. Each entry must be verified (maintenance, platform support, lic
 | RtAudio | 5.2 (system pkg) | MIT-style (verify) | Audio I/O | Prototype backend (optional); evaluation in docs/AUDIO_BACKENDS.md | TBD | No |
 | libsndfile | TBD | LGPL-2.1+ | WAV/audio files | Candidate | TBD | No |
 | yaml-cpp | TBD | MIT | USTX/YAML | Candidate | TBD | No |
+| iconv (POSIX) | system libc | LGPL/system | CP932 decoding on POSIX | In use; Windows uses Win32 API instead | No | No |
 | Worldline | TBD | TBD | Integrated UTAU-style renderer | To investigate | TBD | No |
 
 ## Project license
