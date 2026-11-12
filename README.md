@@ -23,3 +23,10 @@ ctest --test-dir build --output-on-failure
 ## Layout
 `include/lvce/<module>` and `src/<module>`: `core`, `lang`, `voicebank`, `phonemizer`, `render`, `audio`, `project`.
 None of them depend on Qt. The desktop application target will be added in a later phase.
+
+## Documentation
+- [Project specification](docs/SPECIFICATION.md)
+- [Dependency and licensing inventory](docs/DEPENDENCIES.md)
+
+## License
+LVCE is licensed under the GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later). See [LICENSE](LICENSE).
