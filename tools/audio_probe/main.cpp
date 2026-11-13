@@ -7,6 +7,13 @@
 #include <string>
 #include <thread>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include <lvce/audio/device.hpp>
 #include <lvce/audio/null_device.hpp>
 #include <lvce/audio/sine_generator.hpp>
@@ -25,6 +32,9 @@ void usage() {
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+  SetConsoleOutputCP(CP_UTF8);  // device names are UTF-8; only affects real consoles
+#endif
   std::string backend = "portaudio";
   bool list_only = false;
   double seconds = 2.0, freq = 440.0;
@@ -81,6 +91,10 @@ int main(int argc, char** argv) {
   if (auto r = device->start(); !r) {
     std::cerr << "start failed: " << r.error() << "\n";
     return 1;
+  }
+
+  if (const auto lat = device->reported_output_latency_ms()) {
+    std::cout << "reported_output_latency_ms=" << *lat << " (driver-reported, not measured)\n";
   }
 
   if (backend == "null") {

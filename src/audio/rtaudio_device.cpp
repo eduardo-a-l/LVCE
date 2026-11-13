@@ -89,6 +89,17 @@ class RtAudioDevice final : public AudioDevice {
 
   CallbackStats stats() const noexcept override { return meter_.snapshot(); }
 
+  std::optional<double> reported_output_latency_ms() const noexcept override {
+    try {
+      if (!rt_ || !rt_->isStreamOpen()) return std::nullopt;
+      const double rate = static_cast<double>(rt_->getStreamSampleRate());
+      if (rate <= 0.0) return std::nullopt;
+      return static_cast<double>(rt_->getStreamLatency()) / rate * 1000.0;
+    } catch (...) {
+      return std::nullopt;
+    }
+  }
+
  private:
   static int trampoline(void* out, void*, unsigned frames, double, RtAudioStreamStatus status,
                         void* user) {

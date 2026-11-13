@@ -48,3 +48,23 @@ cmake --build build
 ./build/tools/lvce_audio_probe --backend rtaudio   --seconds 5 --buffer 128
 ```
 Results from real machines should be added to this file.
+
+## Results from real machines
+### Windows (MSYS2 UCRT64 GCC, PortAudio 19.7, built in CLion)
+- Enumeration works: 10 output devices exposed across four Windows host APIs (MME, DirectSound, WASAPI,
+  WDM-KS). The same physical output appears once per host API.
+- MME device names are truncated (~31 characters), a limitation of that API.
+- Names are UTF-8; a non-UTF-8 console shows accents garbled (display only).
+- WASAPI devices reported 48000 Hz default; MME/DirectSound/WDM-KS reported 44100 Hz. Pass `--rate` to match.
+- Design consequences: group devices by host API; persist host API + device name rather than a raw index
+  (indices change when devices appear or disappear); let the user pick the API (WASAPI vs others).
+- Playback/latency numbers: pending (see below).
+
+Suggested runs (Windows; match `--rate` to the device, use your own device indices from `--list`):
+```
+lvce_audio_probe --backend portaudio --device <WASAPI idx> --rate 48000 --seconds 5 --buffer 128
+lvce_audio_probe --backend portaudio --device <DirectSound idx> --rate 44100 --seconds 5 --buffer 256
+lvce_audio_probe --backend portaudio --device <MME idx> --rate 44100 --seconds 5 --buffer 256
+```
+Note: `reported_output_latency_ms` is what the driver claims, not an acoustic measurement; `max_us` and
+`deadline_misses` describe our callback's execution time, not output delay.
