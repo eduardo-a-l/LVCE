@@ -1,4 +1,11 @@
-add_library(lvce_render render.cpp)
+set(LVCE_RENDER_SOURCES render.cpp)
+if(WIN32)
+  list(APPEND LVCE_RENDER_SOURCES process_win.cpp)
+else()
+  list(APPEND LVCE_RENDER_SOURCES process_posix.cpp)
+endif()
+
+add_library(lvce_render ${LVCE_RENDER_SOURCES})
 add_library(lvce::render ALIAS lvce_render)
 target_include_directories(lvce_render PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(lvce_render PUBLIC lvce_core lvce_voicebank PRIVATE lvce_options)
