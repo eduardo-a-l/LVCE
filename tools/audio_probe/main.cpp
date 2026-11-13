@@ -24,9 +24,25 @@ void render(void* user, float* out, std::uint32_t frames, std::uint32_t channels
   static_cast<lvce::audio::SineGenerator*>(user)->render(out, frames, channels);
 }
 
+std::string lower_ascii(std::string s) {
+  for (char& c : s) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  }
+  return s;
+}
+
+// Case-insensitive (ASCII) substring match; an empty needle matches everything.
+bool contains_ci(const std::string& haystack, const std::string& needle) {
+  return needle.empty() || lower_ascii(haystack).find(lower_ascii(needle)) != std::string::npos;
+}
+
 void usage() {
   std::cout << "usage: lvce_audio_probe [--backend portaudio|rtaudio|null] [--list]\n"
-               "       [--seconds N] [--device INDEX] [--rate HZ] [--buffer FRAMES] [--freq HZ]\n";
+               "       [--seconds N] [--device INDEX | --api TEXT [--name TEXT]]\n"
+               "       [--rate HZ] [--buffer FRAMES] [--freq HZ]\n"
+               "  --api/--name pick the first output device whose host API / name contains TEXT\n"
+               "  (case-insensitive). Prefer them over --device: indices change when devices are\n"
+               "  plugged in or removed.\n";
 }
 
 }  // namespace
@@ -37,6 +53,7 @@ int main(int argc, char** argv) {
 #endif
   std::string backend = "portaudio";
   bool list_only = false;
+  std::string api_filter, name_filter;
   double seconds = 2.0, freq = 440.0;
   lvce::audio::StreamConfig cfg;
   for (int i = 1; i < argc; ++i) {
@@ -46,6 +63,8 @@ int main(int argc, char** argv) {
     else if (a == "--list") list_only = true;
     else if (a == "--seconds") seconds = std::atof(next());
     else if (a == "--device") cfg.device_index = std::atoi(next());
+    else if (a == "--api") api_filter = next();
+    else if (a == "--name") name_filter = next();
     else if (a == "--rate") cfg.sample_rate = std::atof(next());
     else if (a == "--buffer") cfg.frames_per_buffer = static_cast<std::uint32_t>(std::atoi(next()));
     else if (a == "--freq") freq = std::atof(next());
@@ -82,6 +101,21 @@ int main(int argc, char** argv) {
               << " Hz)\n";
   }
   if (list_only) return 0;
+
+  if (cfg.device_index < 0 && (!api_filter.empty() || !name_filter.empty())) {
+    for (const auto& d : *devices) {
+      if (contains_ci(d.host_api, api_filter) && contains_ci(d.name, name_filter)) {
+        cfg.device_index = d.index;
+        std::cout << "selected #" << d.index << " " << d.name << " (" << d.host_api << ")\n";
+        break;
+      }
+    }
+    if (cfg.device_index < 0) {
+      std::cerr << "no output device matches --api '" << api_filter << "' --name '" << name_filter
+                << "'\n";
+      return 1;
+    }
+  }
 
   lvce::audio::SineGenerator sine(cfg.sample_rate, freq, 0.2f);
   if (auto r = device->open(cfg, {&render, &sine}); !r) {

@@ -60,11 +60,17 @@ Results from real machines should be added to this file.
   (indices change when devices appear or disappear); let the user pick the API (WASAPI vs others).
 - Playback/latency numbers: pending (see below).
 
-Suggested runs (Windows; match `--rate` to the device, use your own device indices from `--list`):
+Suggested runs (Windows; match `--rate` to the device). Select by API and name, not by index, because
+indices shift when devices are connected (this happened during testing: connecting headphones moved
+every index, so an index copied from an earlier listing silently pointed at a different device):
 ```
-lvce_audio_probe --backend portaudio --device <WASAPI idx> --rate 48000 --seconds 5 --buffer 128
-lvce_audio_probe --backend portaudio --device <DirectSound idx> --rate 44100 --seconds 5 --buffer 256
-lvce_audio_probe --backend portaudio --device <MME idx> --rate 44100 --seconds 5 --buffer 256
+lvce_audio_probe --backend portaudio --api WASAPI --name headphones --rate 48000 --seconds 5 --buffer 128
+lvce_audio_probe --backend portaudio --api DirectSound --rate 44100 --seconds 5 --buffer 256
+lvce_audio_probe --backend portaudio --api MME --rate 44100 --seconds 5 --buffer 256
 ```
+Measured so far (Windows, PortAudio 19.7):
+- MME, 44100 Hz, buffer 256: audible; 0 xruns, 0 deadline misses; driver-reported latency ~104 ms.
+- DirectSound, 48000 Hz, buffer 128: ran with 0 xruns and 0 deadline misses; driver-reported latency 120 ms.
+- WASAPI: not yet tested (an earlier attempt used a stale index that pointed at a DirectSound device).
 Note: `reported_output_latency_ms` is what the driver claims, not an acoustic measurement; `max_us` and
 `deadline_misses` describe our callback's execution time, not output delay.
