@@ -1,7 +1,7 @@
 # Audio backend evaluation (Phase 1)
 
-Status: **in progress. No backend has been selected.** This document records what has been
-verified and what still needs real hardware.
+Status: **in progress. PortAudio is provisionally preferred; no final decision.** This document
+records what has been verified and what still needs real hardware.
 
 ## What exists
 - `lvce::audio::AudioDevice` (`include/lvce/audio/device.hpp`): the internal device abstraction.
@@ -71,6 +71,26 @@ lvce_audio_probe --backend portaudio --api MME --rate 44100 --seconds 5 --buffer
 Measured so far (Windows, PortAudio 19.7):
 - MME, 44100 Hz, buffer 256: audible; 0 xruns, 0 deadline misses; driver-reported latency ~104 ms.
 - DirectSound, 48000 Hz, buffer 128: ran with 0 xruns and 0 deadline misses; driver-reported latency 120 ms.
-- WASAPI: not yet tested (an earlier attempt used a stale index that pointed at a DirectSound device).
+- WASAPI, 48000 Hz, shared mode, selected by `--api WASAPI --name <headphones>` (all audible, 5 s each):
+
+| Buffer (frames) | Reported latency | Xruns | Deadline misses | Mean / max callback |
+|---|---|---|---|---|
+| 64 | 22 ms | 0 | 0 | 0.7 us / 17 us |
+| 128 | 22 ms | 0 | 0 | 1.4 us / 30 us |
+| 256 | 22 ms | 0 | 0 | 2.8 us / 42 us |
+
+  The reported latency does not change with the buffer size because the probe requests the device's
+  default low-latency setting from PortAudio; the buffer size only sets the callback period.
+  The callback only renders a sine wave, so its timings say nothing about real synthesis load.
+
+## Provisional conclusion (not final)
+- **PortAudio is the preferred backend for now.** On Windows it enumerates all host APIs, runs with no
+  xruns, and WASAPI reports ~22 ms against ~104-120 ms for MME/DirectSound. Default to WASAPI on Windows.
+- LVCE prepares audio ahead of playback, so output latency mainly affects transport responsiveness rather
+  than note timing; ~22 ms is acceptable for that purpose.
+- **RtAudio is not evaluated on Windows** (the MSYS2 package version is unclear and the backend targets
+  RtAudio 5.x). It stays available behind the same interface.
+- **Limits of the evidence:** one Windows machine, one sine tone, no CPU-load test, no measured (acoustic)
+  latency, no WASAPI exclusive mode, no Linux or macOS hardware. Re-test on those before treating this as final.
 Note: `reported_output_latency_ms` is what the driver claims, not an acoustic measurement; `max_us` and
 `deadline_misses` describe our callback's execution time, not output delay.
