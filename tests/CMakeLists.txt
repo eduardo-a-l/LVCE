@@ -4,7 +4,7 @@ FetchContent_Declare(Catch2
   GIT_TAG v3.7.1)
 FetchContent_MakeAvailable(Catch2)
 
-add_executable(lvce_tests test_core.cpp test_lang.cpp test_voicebank.cpp test_phonemizer.cpp test_render.cpp test_audio.cpp test_project.cpp test_audio_device.cpp test_voicebank_parsing.cpp test_process.cpp)
+add_executable(lvce_tests test_core.cpp test_lang.cpp test_voicebank.cpp test_phonemizer.cpp test_render.cpp test_audio.cpp test_project.cpp test_audio_device.cpp test_voicebank_parsing.cpp test_process.cpp test_utau_cli.cpp)
 target_link_libraries(lvce_tests PRIVATE
   lvce::core lvce::lang lvce::voicebank lvce::phonemizer lvce::render lvce::audio lvce::project
   Catch2::Catch2WithMain lvce_options)
@@ -15,8 +15,17 @@ target_link_libraries(lvce_fake_tool PRIVATE lvce_options)
 if(WIN32)
   target_link_libraries(lvce_fake_tool PRIVATE shell32)
 endif()
+foreach(t lvce_fake_resampler lvce_fake_wavtool)
+  string(REPLACE "lvce_" "" base ${t})
+  add_executable(${t} helpers/${base}.cpp)
+  target_link_libraries(${t} PRIVATE lvce_options)
+  add_dependencies(lvce_tests ${t})
+endforeach()
 add_dependencies(lvce_tests lvce_fake_tool)
-target_compile_definitions(lvce_tests PRIVATE LVCE_FAKE_TOOL_PATH="$<TARGET_FILE:lvce_fake_tool>")
+target_compile_definitions(lvce_tests PRIVATE
+  LVCE_FAKE_TOOL_PATH="$<TARGET_FILE:lvce_fake_tool>"
+  LVCE_FAKE_RESAMPLER_PATH="$<TARGET_FILE:lvce_fake_resampler>"
+  LVCE_FAKE_WAVTOOL_PATH="$<TARGET_FILE:lvce_fake_wavtool>")
 
 include(CTest)
 include(${catch2_SOURCE_DIR}/extras/Catch.cmake)
