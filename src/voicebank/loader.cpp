@@ -1,5 +1,7 @@
 #include <lvce/voicebank/loader.hpp>
 
+#include <lvce/core/note_name.hpp>
+
 #include <algorithm>
 #include <fstream>
 #include <iterator>
@@ -43,6 +45,24 @@ const std::vector<AliasRef>& Voicebank::lookup(std::string_view alias) const {
   static const std::vector<AliasRef> kNone;
   const auto it = index_.find(std::string(alias));
   return it == index_.end() ? kNone : it->second;
+}
+
+AliasResolution Voicebank::resolve(int midi_note, std::string_view lyric) const {
+  AliasResolution r;
+  if (prefix_map.find(midi_note) != nullptr) {
+    std::string mapped_alias = prefix_map.apply(midi_note, lyric);
+    const auto& mapped = lookup(mapped_alias);
+    if (!mapped.empty()) {
+      r.alias = std::move(mapped_alias);
+      r.refs = &mapped;
+      r.mapped = true;
+      return r;
+    }
+    r.fell_back = true;
+  }
+  r.alias = std::string(lyric);
+  r.refs = &lookup(lyric);
+  return r;
 }
 
 std::size_t Voicebank::entry_count() const noexcept {
@@ -100,6 +120,33 @@ std::expected<Voicebank, std::string> load_voicebank(const fs::path& root,
       } else {
         diag(Diagnostic::Severity::Error, character_paths.front(), 0, "character.txt: " + text.error());
       }
+    }
+  }
+
+  // prefix.map lives in the bank root.
+  fs::path prefix_map_path;
+  for (fs::directory_iterator it(root, ec), end; it != end; it.increment(ec)) {
+    if (ec) break;
+    if (!it->is_regular_file(ec)) continue;
+    const auto n = it->path().filename().generic_u8string();
+    if (ascii_lower(std::string(n.begin(), n.end())) == "prefix.map") {
+      prefix_map_path = it->path();
+      break;
+    }
+  }
+  if (!prefix_map_path.empty()) {
+    std::string bytes;
+    if (!read_file(prefix_map_path, bytes)) {
+      diag(Diagnostic::Severity::Error, prefix_map_path, 0, "cannot read file");
+    } else if (auto text = decode_to_utf8(bytes, options.encoding.value_or(detect_text_encoding(bytes)))) {
+      auto parsed = parse_prefix_map(*text);
+      for (auto& d : parsed.diagnostics) {
+        d.file = to_utf8(fs::relative(prefix_map_path, root, ec));
+        vb.diagnostics.push_back(std::move(d));
+      }
+      vb.prefix_map = std::move(parsed.map);
+    } else {
+      diag(Diagnostic::Severity::Error, prefix_map_path, 0, text.error());
     }
   }
 
@@ -167,6 +214,25 @@ std::expected<Voicebank, std::string> load_voicebank(const fs::path& root,
       vb.index_[file.entries[i].oto.alias].push_back({file_index, i});
     }
     vb.oto_files.push_back(std::move(file));
+  }
+
+  // A prefix.map entry whose prefix/suffix matches no alias in the bank is almost certainly a
+  // mistake (or the entries belong to something we cannot see); say so.
+  for (const auto& [midi, entry] : vb.prefix_map.entries()) {
+    if (entry.prefix.empty() && entry.suffix.empty()) continue;
+    bool any = false;
+    for (const auto& [alias, refs] : vb.index_) {
+      if (alias.size() >= entry.prefix.size() + entry.suffix.size() &&
+          alias.compare(0, entry.prefix.size(), entry.prefix) == 0 &&
+          alias.compare(alias.size() - entry.suffix.size(), entry.suffix.size(), entry.suffix) == 0) {
+        any = true;
+        break;
+      }
+    }
+    if (!any) {
+      diag(Diagnostic::Severity::Warning, prefix_map_path, 0,
+           "no alias in the bank matches the prefix/suffix for " + core::note_name(midi));
+    }
   }
   return vb;
 }

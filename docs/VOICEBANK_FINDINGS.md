@@ -25,4 +25,11 @@ Used for testing under its published non-commercial terms. Facts about the packa
 - `oto.ini` parser: preserves values exactly, records line numbers, reports malformed lines.
 - Loader: recursive discovery, per-file encoding, sample resolution with a case-insensitive fallback
   (reported as a warning), alias index, diagnostics.
-- Not yet implemented: `prefix.map`, archive (zip) reading, pitch-range sub-banks via prefix maps, WAV header inspection.
+- `prefix.map` is implemented (parser, loader integration, `Voicebank::resolve`): tab-separated
+  `note<TAB>prefix<TAB>suffix`, alias = prefix + lyric + suffix, root of the bank only, decoded
+  like the other text files. Decisions: a repeated note keeps the last entry (warning); flat note
+  names are rejected (UTAU names are sharps only); if the mapped alias does not exist,
+  resolution falls back to the plain lyric and reports `fell_back`; the loader warns when an
+  entry's prefix/suffix matches no alias. **Verified only on synthetic fixtures** (the Teto bank
+  has no prefix.map); real banks may differ (e.g. per-sub-bank maps, other separators).
+- Not yet implemented: archive (zip) reading, WAV header inspection, `.frq` handling.
