@@ -80,6 +80,13 @@ class PortAudioDevice final : public AudioDevice {
 
   CallbackStats stats() const noexcept override { return meter_.snapshot(); }
 
+  std::optional<double> reported_output_latency_ms() const noexcept override {
+    if (stream_ == nullptr) return std::nullopt;
+    const PaStreamInfo* info = Pa_GetStreamInfo(stream_);
+    if (info == nullptr) return std::nullopt;
+    return info->outputLatency * 1000.0;
+  }
+
  private:
   std::expected<void, std::string> ensure_init() {
     if (initialized_) return {};

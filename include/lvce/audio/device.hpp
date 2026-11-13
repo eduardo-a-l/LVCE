@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -74,6 +75,9 @@ class AudioDevice {
   virtual void stop() noexcept = 0;
   virtual void close() noexcept = 0;
   [[nodiscard]] virtual CallbackStats stats() const noexcept = 0;
+  // Output latency as *reported by the driver/backend* for the open stream, in milliseconds.
+  // This is a nominal figure, not a measurement of acoustic round-trip latency.
+  [[nodiscard]] virtual std::optional<double> reported_output_latency_ms() const noexcept = 0;
 };
 
 // Factories. Return nullptr when the backend was not compiled in.

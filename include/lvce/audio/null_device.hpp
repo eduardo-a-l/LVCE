@@ -17,6 +17,7 @@ class NullDevice final : public AudioDevice {
   void stop() noexcept override { running_ = false; }
   void close() noexcept override { running_ = false; opened_ = false; }
   [[nodiscard]] CallbackStats stats() const noexcept override { return meter_.snapshot(); }
+  [[nodiscard]] std::optional<double> reported_output_latency_ms() const noexcept override { return std::nullopt; }
 
   // Renders `frames` frames by invoking the callback once; returns the interleaved buffer.
   [[nodiscard]] const std::vector<float>& pump(std::uint32_t frames);
