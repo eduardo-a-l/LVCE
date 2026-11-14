@@ -1,6 +1,8 @@
 // Fake UTAU-style resampler: 13 positional arguments, no mode switch. Writes a deterministic
 // 44.1 kHz mono sine at the requested pitch and length. Behavior switches via the flags
-// argument: "fail" -> exit 3, "hang" -> sleep a minute, "nowrite" -> exit 0 without output.
+// argument: "fail" -> exit 3, "hang" -> sleep a minute, "nowrite" -> exit 0 without output,
+// "badwav" -> write garbage, "silent" -> all-zero audio, "short" -> half the requested length,
+// "octave" -> one octave too high.
 // Every invocation also records its raw arguments to "<output>.args.txt", one per line.
 #include <chrono>
 #include <cmath>
@@ -37,6 +39,10 @@ int main(int argc, char** argv) {
     return 2;
   }
   if (flags.find("nowrite") != std::string::npos) return 0;
+  if (flags.find("badwav") != std::string::npos) {
+    std::ofstream(out, std::ios::binary) << "this is not a wav file";
+    return 0;
+  }
 
   // Note name -> MIDI -> frequency (A4 = 440 Hz).
   static const int base[7] = {9, 11, 0, 2, 4, 5, 7};  // A B C D E F G
@@ -48,12 +54,14 @@ int main(int argc, char** argv) {
   }
   const int octave = std::atoi(note.c_str() + i);
   const int midi = (octave + 1) * 12 + semitone;
-  const double freq = 440.0 * std::pow(2.0, (midi - 69) / 12.0);
+  double freq = 440.0 * std::pow(2.0, (midi - 69) / 12.0);
+  if (flags.find("octave") != std::string::npos) freq *= 2.0;
 
   lvce::testing::Wav w;
-  const auto frames = static_cast<std::size_t>(std::llround(length_ms * w.sample_rate / 1000.0));
+  const double effective_ms = flags.find("short") != std::string::npos ? length_ms / 2.0 : length_ms;
+  const auto frames = static_cast<std::size_t>(std::llround(effective_ms * w.sample_rate / 1000.0));
   w.samples.resize(frames);
-  const double amp = 0.5 * (volume / 100.0) * 32767.0;
+  const double amp = flags.find("silent") != std::string::npos ? 0.0 : 0.5 * (volume / 100.0) * 32767.0;
   for (std::size_t n = 0; n < frames; ++n) {
     w.samples[n] = static_cast<std::int16_t>(
         std::lround(amp * std::sin(2.0 * 3.14159265358979323846 * freq * static_cast<double>(n) / w.sample_rate)));

@@ -122,3 +122,18 @@ TEST_CASE("process: an empty executable path is rejected", "[process]") {
   const auto r = run_process(ProcessSpec{});
   CHECK(r.status == ProcessStatus::FailedToStart);
 }
+
+TEST_CASE("process: a relative executable path is resolved against the caller, not the child's cwd", "[process]") {
+  // The child runs in another directory; a relative path must still find the executable.
+  std::error_code ec;
+  const auto rel = std::filesystem::relative(LVCE_FAKE_TOOL_PATH, std::filesystem::current_path(), ec);
+  if (ec || rel.empty() || rel.is_absolute()) SKIP("no relative path to the helper from here");
+  ProcessSpec spec;
+  spec.executable = rel;
+  spec.args = {"echo", "found"};
+  spec.working_directory = std::filesystem::temp_directory_path();
+  spec.timeout = 30s;
+  const auto r = run_process(spec);
+  REQUIRE(r.status == ProcessStatus::Exited);
+  CHECK(r.stdout_text == "found");
+}
