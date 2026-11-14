@@ -16,18 +16,40 @@
 
 ## Verification status
 
-Everything above is verified **only against LVCE's own fake tools** (`tests/helpers/fake_*`),
-which follow the contract as documented. That proves the plumbing, not compatibility.
+**Resamplers: verified against two real tools** (`lvce_render_probe` on Windows, run by the
+project owner, Kasane Teto standalone bank, alias "kana a", C4, 500 ms, no flags, ASCII input name):
 
-Not yet verified against real tools:
+| Tool | Exit | Time | Output | Measured pitch |
+|---|---|---|---|---|
+| moresampler 0.8.2 | 0 | 160 ms | 44.1 kHz mono 16-bit, 522.4 ms, peak 0.51 | 261.6 Hz (C4 = 261.6) |
+| straycat-rs | 0 | 290 ms | 44.1 kHz mono 16-bit, 555.0 ms, peak 0.63 | 261.6 Hz |
 
-- argument layout and number formatting accepted by real resamplers/wavtools (moresampler,
-  straycat-rs, others), including flag handling and exit-code conventions;
-- the `length@tempo+overlap` sign/format for wavtools;
-- whether real tools tolerate non-ASCII paths on Windows.
+So both accept: the 13 positional arguments in `utau_cli.hpp` order, `!120` for tempo, a pitch
+string **without** run-length compression (`AAAA`), and an empty flags argument. Both write a
+valid WAV at the requested pitch.
 
-These need opt-in tests on a machine that has the tools. Their licenses are unchecked and they
-must not be uploaded or committed.
+Findings that matter for the render pipeline:
+
+- **Output is longer than requested** (+22 ms for moresampler, +55 ms for straycat-rs at a
+  500 ms request). Render planning and the wavtool step must not assume exact length. The cause
+  is not established here; trimming is presumably the wavtool's job (via `length@tempo` and
+  overlap), which is NOT yet verified (see below).
+- **moresampler analyzes the sample on first use** ("Data record is not detected. The required
+  file will be generated in the current session.") and writes its analysis next to the input.
+  Because the probe uses a throwaway work folder, that cost is paid on every probe run. The real
+  render cache (Phase 4) should keep per-sample analysis data across renders, or first-note
+  latency will be much worse than the 160 ms seen here.
+- Both tools print progress to stdout and exit 0 on success; `run_process` captures this without
+  problems.
+- Windows paths were passed as native (backslash) paths and worked.
+
+**Still not verified:**
+
+- Wavtools: no real wavtool has been run yet (argument layout, `length@tempo+overlap` sign, and
+  whether the tool writes the output WAV directly or UTAU's split `.whd` / `.dat` files).
+- Non-ASCII input path (`--keep-bank-name`), resampler flags, a real pitch bend, and a negative
+  cutoff (cutoff measured from the end of the sample).
+- Any other resampler.
 
 ## Known limitations / open items
 
