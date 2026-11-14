@@ -2,7 +2,8 @@
 // 44.1 kHz mono sine at the requested pitch and length. Behavior switches via the flags
 // argument: "fail" -> exit 3, "hang" -> sleep a minute, "nowrite" -> exit 0 without output,
 // "badwav" -> write garbage, "silent" -> all-zero audio, "short" -> half the requested length,
-// "octave" -> one octave too high.
+// "octave" -> one octave too high, "asciionly" -> fail (exit 5) if an input/output path has
+// non-ASCII bytes (like moresampler), "stdouterr" -> report failure on STDOUT, exit 4.
 // Every invocation also records its raw arguments to "<output>.args.txt", one per line.
 #include <chrono>
 #include <cmath>
@@ -28,6 +29,20 @@ int main(int argc, char** argv) {
   {
     std::ofstream log(out.string() + ".args.txt", std::ios::binary | std::ios::trunc);
     for (int i = 1; i < argc; ++i) log << argv[i] << '\n';
+  }
+  if (flags.find("asciionly") != std::string::npos) {
+    for (int a = 1; a <= 2; ++a) {
+      for (const char* c = argv[a]; *c; ++c) {
+        if (static_cast<unsigned char>(*c) >= 0x80) {
+          std::cerr << "audioread failed\n";
+          return 5;
+        }
+      }
+    }
+  }
+  if (flags.find("stdouterr") != std::string::npos) {
+    std::cout << "starting up\noops on stdout\n";
+    return 4;
   }
   if (flags.find("hang") != std::string::npos) std::this_thread::sleep_for(std::chrono::seconds(60));
   if (flags.find("fail") != std::string::npos) {

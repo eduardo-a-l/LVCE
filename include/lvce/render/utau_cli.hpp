@@ -8,6 +8,7 @@
 #include <chrono>
 #include <expected>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -65,11 +66,16 @@ struct WavtoolRequest {
 [[nodiscard]] std::expected<std::vector<std::string>, std::string> wavtool_args(
     const WavtoolRequest& request);
 
+class SampleStaging;  // render/sample_staging.hpp
+
 struct ExternalToolConfig {
   std::filesystem::path executable;
   std::chrono::milliseconds timeout{30000};
   // Flags this tool is known to honor. nullopt means "not declared", not "none".
   std::optional<std::vector<std::string>> declared_flags;
+  // If set, a resampler input whose path contains non-ASCII characters is copied here first and the
+  // staged path is passed instead (see sample_staging.hpp). Leave null to pass paths unchanged.
+  std::shared_ptr<const SampleStaging> staging;
 };
 
 }  // namespace lvce::render

@@ -43,12 +43,33 @@ Findings that matter for the render pipeline:
   problems.
 - Windows paths were passed as native (backslash) paths and worked.
 
+**Non-ASCII input paths: moresampler fails, straycat-rs works** (same run, `--keep-bank-name`, the
+sample being `_<kana>.wav`). moresampler exits 1 with `File not found. Error: audioread failed for
+...\_` (the path is cut at the first non-ASCII character) even though LVCE passes it correctly as
+Unicode: it is an ANSI program. straycat-rs rendered the same file normally. It reports the error on
+**stdout**, not stderr, which is why diagnostics now fall back to stdout when stderr is empty.
+
+Consequence, implemented in `render/sample_staging.hpp`: samples are copied to an ASCII-only
+staging path before being handed to a legacy resampler (`ExternalToolConfig::staging`). The staged
+folder is named after a fingerprint of the source path, size and modification time (plus the
+`.frq`), so an unchanged sample is reused and a changed one is staged afresh, and it is created via
+a temporary folder + rename so concurrent renders cannot see a half-copied sample. This also gives
+moresampler's per-sample analysis a persistent home (see above). The user's voicebank folder is
+never written to. Staging only happens for non-ASCII paths and only if a staging area is
+configured; the staging root itself must be ASCII-only.
+
+**Wavtools: nothing real to test.** The `Wavtools` folder of the OpenUtau install used for testing
+is empty: OpenUtau mixes in-process rather than through an external wavtool. The wavtool contract
+in `utau_cli.hpp` therefore remains verified only against LVCE's fake tool, and a wavtool probe is
+deferred until a real wavtool is available. Note for that probe: the classic UTAU wavtool is
+believed to write split `.whd` / `.dat` files rather than a finished WAV, which
+`ExternalWavtool`'s "output file exists" check would wrongly call a failure. Unverified.
+
 **Still not verified:**
 
-- Wavtools: no real wavtool has been run yet (argument layout, `length@tempo+overlap` sign, and
-  whether the tool writes the output WAV directly or UTAU's split `.whd` / `.dat` files).
-- Non-ASCII input path (`--keep-bank-name`), resampler flags, a real pitch bend, and a negative
-  cutoff (cutoff measured from the end of the sample).
+- Wavtools (above).
+- Resampler flags, a real pitch bend, and a negative cutoff (cutoff measured from the end of the
+  sample).
 - Any other resampler.
 
 ## Known limitations / open items
