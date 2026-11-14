@@ -49,5 +49,17 @@ Used for testing under its published non-commercial terms. Facts about the packa
     file decodes and matches its CRC (13.2 MB), 325 names come from the Unicode field and the
     CP932 reading of the raw bytes equals the Unicode path for all 325. The UTF-8-flag and
     detection paths, and hostile archives, are covered by synthetic fixtures only.
-  - Extraction (writing to disk safely) is the next step and is NOT done.
+- **Installation** is implemented (`voicebank/install.hpp`): `plan_install` validates the whole
+  archive without touching disk; `install_zip` extracts into a sibling temporary folder and moves
+  it into place only after every file is written and CRC-verified, so failure or cancellation
+  leaves nothing behind. Policy: unsafe paths (zip-slip, `..`, absolute, drive/`:`, device names),
+  undecodable names, encrypted/unsupported entries, duplicate or case-colliding names, file/folder
+  conflicts and limit violations (entries, per-file and total size) refuse the *whole* archive;
+  symlinks are skipped with a warning; an existing non-empty destination is refused and there is no
+  overwrite option; a single common root folder is stripped by default.
+  **Verified end to end on the real Teto archive:** all 323 files extract byte-identical to the
+  archive's copies and the installed bank loads through `load_voicebank` (358 entries, no errors).
+  Everything else (hostile archives, rollback, cancellation, Unicode names) is synthetic.
+  Known limit: on Windows, paths over 255 characters are rejected with a clear error (no `\\?\`
+  long-path support yet).
 - Not yet implemented: WAV header inspection, `.frq` handling.

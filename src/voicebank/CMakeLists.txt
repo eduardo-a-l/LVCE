@@ -1,4 +1,4 @@
-add_library(lvce_voicebank voicebank.cpp text.cpp oto.cpp character.cpp loader.cpp prefix_map.cpp inflate.cpp zip.cpp)
+add_library(lvce_voicebank voicebank.cpp text.cpp oto.cpp character.cpp loader.cpp prefix_map.cpp inflate.cpp zip.cpp install.cpp)
 add_library(lvce::voicebank ALIAS lvce_voicebank)
 target_include_directories(lvce_voicebank PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(lvce_voicebank PUBLIC lvce_core PRIVATE lvce_options)
