@@ -16,3 +16,9 @@ Candidates only. Each entry must be verified (maintenance, platform support, lic
 ## Project license
 LVCE is distributed under **GPL-3.0-or-later**. Every dependency must be license-compatible with GPLv3 for distributed builds.
 Under GPLv3, Qt modules available only under GPLv3 are compatible; the per-module Qt audit (see specification section 20.1) is still required. Candidates under LGPL, MIT and BSL-1.0 are generally GPLv3-compatible, but each must be confirmed individually before adoption.
+
+## Decompression
+
+No zlib/libzip dependency: `voicebank/inflate.*` is a from-scratch RFC 1951 decoder (validated
+against zlib-produced fixtures and a real archive). Throughput is modest (bit-at-a-time Huffman
+decoding, ~9 MB/s in a Debug build); a table-driven decoder is a possible later optimisation.

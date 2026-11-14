@@ -32,4 +32,22 @@ Used for testing under its published non-commercial terms. Facts about the packa
   resolution falls back to the plain lyric and reports `fell_back`; the loader warns when an
   entry's prefix/suffix matches no alias. **Verified only on synthetic fixtures** (the Teto bank
   has no prefix.map); real banks may differ (e.g. per-sub-bank maps, other separators).
-- Not yet implemented: archive (zip) reading, WAV header inspection, `.frq` handling.
+- **Archive reading** is implemented (`voicebank/zip.hpp`, `inflate.hpp`): ZIP central directory,
+  stored and deflate entries via an in-house RFC 1951 decoder (no zlib), CRC-32 verification,
+  bounded reads, overlap and local/central mismatch detection. Not supported, and reported as
+  errors: ZIP64, multi-disk, encryption, other compression methods.
+  - Names are decoded per entry: Info-ZIP Unicode Path field (validated against the stored
+    name's CRC) > UTF-8 flag > archive-wide detection (UTF-8 if every legacy name is valid UTF-8,
+    else CP932) or a caller override. Backslashes are converted only *after* decoding because
+    0x5C is a legal CP932 trail byte. Names that cannot be decoded are %XX-escaped, marked
+    undecodable, and never guessed. `names_ambiguous()` flags names valid under both encodings
+    (e.g. `C3 A9` is "e-acute" in UTF-8 and two half-width katakana in CP932), so a UI can ask.
+  - `make_preview` inspects without extracting: counts, `oto.ini` / `character.txt` /
+    `prefix.map` locations, common root folder, and unsafe entries (absolute paths, `..`,
+    drive letters / `:`, control characters, Windows device names, symlinks).
+  - **Verified on the real Teto archive** (opt-in `LVCE_TEST_VOICEBANK_ZIP`): 326 entries, every
+    file decodes and matches its CRC (13.2 MB), 325 names come from the Unicode field and the
+    CP932 reading of the raw bytes equals the Unicode path for all 325. The UTF-8-flag and
+    detection paths, and hostile archives, are covered by synthetic fixtures only.
+  - Extraction (writing to disk safely) is the next step and is NOT done.
+- Not yet implemented: WAV header inspection, `.frq` handling.
