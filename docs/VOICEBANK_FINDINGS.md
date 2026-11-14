@@ -63,3 +63,15 @@ Used for testing under its published non-commercial terms. Facts about the packa
   Known limit: on Windows, paths over 255 characters are rejected with a clear error (no `\\?\`
   long-path support yet).
 - Not yet implemented: WAV header inspection, `.frq` handling.
+
+## Installing from the command line (`lvce_install`)
+
+```
+lvce_install ARCHIVE.zip DESTINATION_FOLDER [--names auto|utf8|cp932] [--keep-root] [--preview]
+```
+
+Prints a preview (counts, size, `oto.ini` / `character.txt` / `prefix.map`, how file names were
+read, any unsafe entries, and both readings of ambiguous names), then installs with progress.
+`--preview` installs nothing. The destination must not exist yet (or be empty); on any refusal or
+failure nothing is left behind. Exit status 0 ok, 1 refused/failed, 2 usage error.
+It is a thin front end over `plan_install` / `install_zip`; the policy is described above.
