@@ -14,6 +14,7 @@
 #include <cerrno>
 #include <cstring>
 #include <optional>
+#include <system_error>
 #include <utility>
 
 namespace lvce::render {
@@ -112,7 +113,13 @@ ProcessResult run_process(const ProcessSpec& spec, std::stop_token stop) {
 
   // Everything the child needs is prepared before fork(): only async-signal-safe calls may
   // run between fork() and exec() in a multithreaded process.
-  const std::string exe = spec.executable.string();
+  // A relative executable path means "relative to the caller's working directory", which is not
+  // where the child will be (it may chdir before exec). Resolve it here, in the parent.
+  std::error_code abs_ec;
+  // (The runner never searches PATH, so a bare name is relative to the caller too.)
+  const std::filesystem::path exe_path =
+      spec.executable.empty() ? spec.executable : std::filesystem::absolute(spec.executable, abs_ec);
+  const std::string exe = (abs_ec ? spec.executable : exe_path).string();
   const std::string cwd = spec.working_directory.string();
   std::vector<std::string> arg_storage;
   arg_storage.reserve(spec.args.size() + 1);
