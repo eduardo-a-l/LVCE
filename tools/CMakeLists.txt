@@ -6,3 +6,9 @@ target_link_libraries(lvce_render_probe PRIVATE lvce::render lvce::voicebank lvc
 if(WIN32)
   target_link_libraries(lvce_render_probe PRIVATE shell32)
 endif()
+
+add_executable(lvce_install install/main.cpp)
+target_link_libraries(lvce_install PRIVATE lvce::voicebank lvce_options)
+if(WIN32)
+  target_link_libraries(lvce_install PRIVATE shell32)
+endif()
