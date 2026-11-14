@@ -34,6 +34,16 @@ std::string quote_for_display(const std::string& s) {
   return out + '"';
 }
 
+// The last meaningful part of a tool's stdout, flattened to one line.
+std::string tail(std::string s, std::size_t max = 300) {
+  while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
+  if (s.size() > max) s = s.substr(s.size() - max);
+  for (char& c : s) {
+    if (c == '\n' || c == '\r') c = '|';
+  }
+  return s;
+}
+
 std::string excerpt(const std::string& s, std::size_t max = 300) {
   std::string e = s.substr(0, max);
   while (!e.empty() && (e.back() == '\n' || e.back() == '\r' || e.back() == ' ')) e.pop_back();
@@ -155,7 +165,8 @@ std::expected<ResamplerProbeReport, std::string> run_resampler_probe(const Resam
     case ProcessStatus::Exited:
       if (p.exit_code != 0) {
         rep.problems.push_back("the resampler exited with code " + std::to_string(p.exit_code) +
-                               (p.stderr_text.empty() ? "" : ": " + excerpt(p.stderr_text)));
+                               (!p.stderr_text.empty() ? ": " + excerpt(p.stderr_text)
+                                 : p.stdout_text.empty() ? "" : " (stdout ends: " + tail(p.stdout_text) + ")"));
       }
       break;
   }

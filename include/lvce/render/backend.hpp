@@ -24,7 +24,9 @@ struct RenderError {
   Kind kind = Kind::ToolFailed;
   std::string message;
   int exit_code = -1;           // external backends only, when known
-  std::string stderr_excerpt;   // first bytes of the backend's stderr, when available
+  // Diagnostic text from the tool: its stderr, or its stdout when stderr is empty (many tools,
+  // e.g. moresampler, report errors on stdout).
+  std::string stderr_excerpt;
 };
 
 // What a backend says it can do. Unknown is not the same as unsupported, hence the optional.
