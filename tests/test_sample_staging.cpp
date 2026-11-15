@@ -178,7 +178,10 @@ TEST_CASE("resampler adapter: a non-ASCII sample fails without staging and works
   const auto failed = ExternalResampler(plain).resample(req);
   REQUIRE_FALSE(failed.has_value());
   CHECK(failed.error().kind == RenderError::Kind::ToolFailed);
-  CHECK(failed.error().exit_code == 5);
+  // The exact code differs by platform: on Windows an ordinary program receives its arguments in
+  // the ANSI code page, so the kana is already "?" and the fake reports "input not found" (2)
+  // before its own ASCII check (5) can fire. Either way the tool fails without staging.
+  CHECK(failed.error().exit_code != 0);
 
   ExternalToolConfig staged = plain;
   staged.staging = std::make_shared<SampleStaging>(d.path / "stage");
