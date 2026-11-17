@@ -39,6 +39,13 @@ TEST_CASE("parser: let and const", "[lang][parser]") {
   CHECK(d("let ボーカル = \"あ\";") == wrap("(let ボーカル \"あ\")"));
 }
 
+TEST_CASE("parser: `note` is also a type name", "[lang][parser]") {
+  CHECK(d("let p: note = C4;") == wrap("(let p note C4)"));
+  CHECK(d("fn f(base: note, xs: [note]) -> note { return base; }") ==
+        wrap("(fn f (base:note xs:[note]) -> note (block (return base)))"));
+  CHECK(d("note C4 1/4;") == wrap("(note C4 (/ 1 4))"));  // the statement keyword still works
+}
+
 TEST_CASE("parser: literals", "[lang][parser]") {
   CHECK(d("let a = 1.5;") == wrap("(let a 1.5f)"));
   CHECK(d("let a = true;") == wrap("(let a true)"));
