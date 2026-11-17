@@ -1,10 +1,10 @@
 # LVCE language (Phase 5)
 
-Headers: `lvce/lang/source.hpp`, `lvce/lang/token.hpp`, `lvce/lang/lexer.hpp`. The language layer
+Headers: `lvce/lang/source.hpp`, `token.hpp`, `lexer.hpp`, `ast.hpp`, `parser.hpp`. The language layer
 depends only on `core`; it knows nothing about Qt, voicebanks or synthesis (spec 8.2).
 
 The spec leaves the exact grammar open (22.2). This document records the decisions taken so far.
-Only the **lexical** structure exists; the parser, AST and semantics come next.
+The lexer and the parser (syntax only) exist; semantic analysis and evaluation come next.
 
 ## Source text and positions
 
@@ -50,9 +50,62 @@ The lexer never throws and never stops. Each problem yields a `Diagnostic` with 
 `Error` token, so the editor keeps useful tokens while the user is mid-edit. The token stream
 always ends with exactly one `EndOfFile`.
 
+## Syntax (parser)
+
+```
+program     := statement*
+statement   := annotation* ( let | assign | expr ';' | note | rest | tempo | meter | container
+                           | fn | if | for | while | return | break | continue | block | ';' )
+annotation  := '@' IDENT [ '(' [ expr (',' expr)* [','] ] ')' ]
+let         := ('let' | 'const') IDENT [ ':' type ] '=' expr ';'
+assign      := target ('=' | '+=' | '-=' | '*=' | '/=' | '%=') expr ';'     target: name, a[i], a.b
+note        := 'note' expr expr [ expr ] ';'                               pitch duration [lyric]
+rest        := 'rest' expr ';'
+tempo       := 'tempo' expr ';'          meter := 'meter' expr ';'
+container   := ('track' | 'part' | 'section') IDENT block
+fn          := ('fn' | 'pattern') IDENT '(' [ param (',' param)* [','] ] ')' [ '->' type ] block
+param       := IDENT [ ':' type ]
+if          := 'if' expr block [ 'else' ( if | block ) ]
+for         := 'for' IDENT 'in' expr block          while := 'while' expr block
+return      := 'return' [ expr ] ';'                block := '{' statement* '}'
+type        := IDENT ('::' IDENT)* | '[' type ']'
+```
+
+Expressions, lowest to highest precedence (all left-associative unless noted):
+`a..b` / `a..=b` (not chainable), `||`, `&&`, `== !=`, `< <= > >=`, `+ -`, `* / %`, unary `- !`,
+`**` (right-associative; `-2 ** 2` is `-(2 ** 2)`), then postfix call `f(x)`, index `a[i]`, field
+`a.b`. Primaries: literals, `true`/`false`, names (`a` or `a::b`), `( expr )`, `[ a, b ]`.
+
+- Statements are validated for *placement* (a `track` inside a `fn`, a `note` outside a part) by
+  semantic analysis, not by the parser.
+- Rhythm values are ordinary expressions: `1/4` is the division `1 / 4`; semantic analysis
+  gives integer fractions their musical meaning.
+- **Known ambiguity:** `note x (1/4);` reads `x (1/4)` as the call `x(1/4)`. Only names, calls,
+  indexing and field access can be called or indexed, so `note C4 (1/4);` is fine; write
+  `note (x) (1/4);` or use a literal when the pitch is a variable.
+- Annotations go *before* a statement. `@id("name")` is the explicit event identity of spec 5.2.
+
+## Error recovery
+
+One diagnostic per broken statement (the first is the useful one), `ErrorExpr`/`ErrorStmt` nodes in
+the tree, and resynchronization at the next `;`, the end of a skipped `{...}` group, an enclosing
+`}`, or a statement keyword, so a typo does not hide the rest of the file. A token right after a
+lexer error does not produce a second diagnostic. Nesting deeper than 128 levels stops the parse
+with `parse.too-deeply-nested` instead of overflowing the stack. An unclosed `{` adds a `Note`
+diagnostic pointing at the opening brace.
+
+## AST
+
+`ast.hpp`. Each node carries a `NodeId` (`core::SyntaxNodeId`) and a `Span`. Ids are unique within
+a parse and deterministic for a given text, but they are not stable across edits (inserting a
+statement shifts the later ids); stable identity across edits is future work, and explicit
+`@id` annotations are the supported route today. `dump()` prints a compact S-expression of a tree,
+used by the tests.
+
 ## Not done yet
 
-- Parser, AST (with persistent node ids, spec 10.3), semantic analysis, type checking,
-  evaluation to Musical IR, and the real grammar/type system.
-- Phonetic-hint syntax and the `@id(...)` explicit-identity annotation are only lexed (`@`).
+- Semantic analysis, type checking, evaluation to Musical IR, and the final type system.
+- Phonetic-hint syntax; per-track properties such as the voicebank (for now a call statement).
+- Tempo/meter changes at a position, imports/modules, `match`, enums (keywords are reserved).
+- Reconciling node identity across edits (needs a tree-diff against the previous parse).
 - Source > 4 GiB is refused (spans use 32-bit offsets).
