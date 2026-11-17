@@ -183,8 +183,14 @@ class Lexer {
     return begin;
   }
 
-  void emit(TokenKind kind, Span begin, TokenValue value = {}) {
-    result_.tokens.push_back(Token{kind, since(begin), std::move(value)});
+  void emit(TokenKind kind, Span begin) { result_.tokens.push_back(Token{kind, since(begin), {}}); }
+
+  // Valued tokens: the value is emplaced after the push. (Moving a TokenValue into the Token
+  // inside push_back trips a GCC 14 -O3 -Wmaybe-uninitialized false positive.)
+  template <class T>
+  void emit(TokenKind kind, Span begin, T value) {
+    emit(kind, begin);
+    result_.tokens.back().value.template emplace<T>(std::move(value));
   }
 
   void diag(std::string code, std::string message, Span span, Severity sev = Severity::Error) {
@@ -292,7 +298,7 @@ class Lexer {
       return true;
     }
     advance(k);
-    emit(TokenKind::NoteLiteral, begin, TokenValue{static_cast<std::int64_t>(*midi)});
+    emit(TokenKind::NoteLiteral, begin, static_cast<std::int64_t>(*midi));
     return true;
   }
 
@@ -369,7 +375,7 @@ class Lexer {
         emit(TokenKind::Error, begin);
         return;
       }
-      emit(TokenKind::FloatLiteral, begin, TokenValue{v});
+      emit(TokenKind::FloatLiteral, begin, v);
     } else {
       std::int64_t v = 0;
       const auto r = std::from_chars(first, last, v);
@@ -378,7 +384,7 @@ class Lexer {
         emit(TokenKind::Error, begin);
         return;
       }
-      emit(TokenKind::IntLiteral, begin, TokenValue{v});
+      emit(TokenKind::IntLiteral, begin, v);
     }
   }
 
@@ -470,7 +476,7 @@ class Lexer {
       emit(TokenKind::Error, begin);
       return;
     }
-    emit(TokenKind::StringLiteral, begin, TokenValue{std::move(value)});
+    emit(TokenKind::StringLiteral, begin, std::move(value));
   }
 
   // -- operators and punctuation --------------------------------------------------------------
