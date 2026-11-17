@@ -1,10 +1,10 @@
 # LVCE language (Phase 5)
 
-Headers: `lvce/lang/source.hpp`, `token.hpp`, `lexer.hpp`, `ast.hpp`, `parser.hpp`. The language layer
+Headers: `lvce/lang/source.hpp`, `token.hpp`, `lexer.hpp`, `ast.hpp`, `parser.hpp`, `sema.hpp`. The language layer
 depends only on `core`; it knows nothing about Qt, voicebanks or synthesis (spec 8.2).
 
 The spec leaves the exact grammar open (22.2). This document records the decisions taken so far.
-The lexer and the parser (syntax only) exist; semantic analysis and evaluation come next.
+The lexer, the parser and semantic analysis exist; evaluation into the Musical Core comes next.
 
 ## Source text and positions
 
@@ -83,6 +83,9 @@ Expressions, lowest to highest precedence (all left-associative unless noted):
 - **Known ambiguity:** `note x (1/4);` reads `x (1/4)` as the call `x(1/4)`. Only names, calls,
   indexing and field access can be called or indexed, so `note C4 (1/4);` is fine; write
   `note (x) (1/4);` or use a literal when the pitch is a variable.
+- `note` is both a statement keyword and a type name (`let p: note = C4;`).
+- `note C4 -1/4;` is the subtraction `C4 - 1/4`; write `note C4 (-1/4);` (a negative duration is
+  rejected by semantic analysis anyway).
 - Annotations go *before* a statement. `@id("name")` is the explicit event identity of spec 5.2.
 
 ## Error recovery
@@ -102,10 +105,66 @@ statement shifts the later ids); stable identity across edits is future work, an
 `@id` annotations are the supported route today. `dump()` prints a compact S-expression of a tree,
 used by the tests.
 
+## Semantic analysis
+
+`sema.hpp`: `analyze(program)` returns diagnostics plus `SemanticInfo` (the type of every
+expression, and which declaration each name refers to, for navigation and for evaluation).
+
+**Types:** `int`, `float`, `ratio`, `bool`, `string`, `note`, lists `[T]`, and `range` (only
+for `for`). `ratio` is an exact rational: `1/4` is a ratio, never `0` or `0.25`, so rhythms stay
+exact (`1/4 + 1/4 + 1/2` is exactly `1`). Conversions: `int -> ratio -> float`. `int / int`
+is a `ratio`; `%` needs ints (or floats). An int raised to a negative power is rejected.
+`note + int` and `int + note` are notes, `note - int` is a note, `note - note` is an `int`
+(semitones). Strings concatenate with `+`. There is no other implicit conversion: a `note`
+position accepts an int MIDI number, but `let x: note = 60;` is an error.
+
+**Names:** block scopes; shadowing an outer name is allowed, redeclaring in the same scope is
+not; no use before declaration. `fn` and `pattern` are hoisted within the program, so they can
+be called before they appear and can call each other. Near-miss names get a "did you mean"
+hint. `const` initializers must be built from literals, other constants and operators.
+Parameters, loop variables and constants cannot be assigned. Builtins: `voice(string)`,
+`len(list or string)`.
+
+**Functions:** parameters must have a type annotation (inference is planned). A `fn` without
+`-> type` returns nothing; a `fn` with one must return on every path. A `pattern` emits events
+and returns nothing. A call that returns nothing has no value (`let x = f();` is an error).
+
+**Placement:**
+
+| Statement | Allowed in |
+|---|---|
+| `track` | the top level (also inside top-level `if`/`for`) |
+| `section`, `part` | a track or section |
+| `note`, `rest` | a part or a pattern (including inside `if`/`for`/`while` there) |
+| calling a pattern | a part or another pattern |
+| `tempo`, `meter` | top level, track, section, part (not in `fn`/`pattern`) |
+| `fn`, `pattern` declarations | the top level only |
+| `let`, `const`, assignment, control flow | anywhere |
+| `return` | `fn`/`pattern` bodies; `break`/`continue` inside loops |
+
+Sibling track/section/part names must be unique.
+
+**Musical validation** (when the value is known at analysis time, using exact constant folding
+with overflow checks): a duration must be a positive `int` or `ratio` (floats are rejected: use
+`1/4`, not `0.25`); a pitch must be 0..127; tempo must be in (0, 1000]; division by zero is an
+error. `meter` is read literally as `numerator/denominator` with integer literals (numerator
+1..64, denominator a power of two up to 64), because `4/4` and `2/2` fold to the same ratio but
+are different meters. Values that depend on variables are checked later, during evaluation.
+
+**Annotations:** only `@id("name")` is known (others warn). It must have one non-empty string
+that does not start with `~` (reserved for manual events, spec 5.2) and must be unique in the
+program; it applies to notes, rests, calls, loops and containers. Inside a loop or pattern the
+same statement runs several times, so every event would share the id: that is a warning.
+
+**Warnings:** unreachable code (once per block), expression statements with no effect,
+unknown annotations, ids in repeated code.
+
 ## Not done yet
 
-- Semantic analysis, type checking, evaluation to Musical IR, and the final type system.
-- Phonetic-hint syntax; per-track properties such as the voicebank (for now a call statement).
-- Tempo/meter changes at a position, imports/modules, `match`, enums (keywords are reserved).
+- Evaluation into the Musical Core (expanding loops and patterns, provenance, event identity),
+  and checks of values only known at evaluation time (pitch of a loop variable, etc.).
+- Type inference for parameters and return types, generics, modules and qualified names.
+- Phonetic-hint syntax; per-track properties such as the voicebank (for now `voice("...")`).
+- Tempo/meter changes at a position, `match`, enums (keywords are reserved).
 - Reconciling node identity across edits (needs a tree-diff against the previous parse).
 - Source > 4 GiB is refused (spans use 32-bit offsets).

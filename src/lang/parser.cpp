@@ -189,7 +189,7 @@ class Parser {
     t->id = id();
     const Span start = cur_span();
     if (!guard.ok) return t;
-    if (at(K::Identifier)) {
+    if (at(K::Identifier) || at(K::KwNote)) {  // `note` is both a statement keyword and a type name
       t->path.push_back(text());
       advance();
       while (at(K::ColonColon)) {
