@@ -1,10 +1,10 @@
 # LVCE language (Phase 5)
 
-Headers: `lvce/lang/source.hpp`, `token.hpp`, `lexer.hpp`, `ast.hpp`, `parser.hpp`, `sema.hpp`. The language layer
+Headers: `lvce/lang/source.hpp`, `token.hpp`, `lexer.hpp`, `ast.hpp`, `parser.hpp`, `sema.hpp`, `eval.hpp`, `compile.hpp`. The language layer
 depends only on `core`; it knows nothing about Qt, voicebanks or synthesis (spec 8.2).
 
 The spec leaves the exact grammar open (22.2). This document records the decisions taken so far.
-The lexer, the parser and semantic analysis exist; evaluation into the Musical Core comes next.
+The lexer, parser, semantic analysis and evaluation into the Musical Core exist (`compile()` runs all four).
 
 ## Source text and positions
 
@@ -154,17 +154,71 @@ are different meters. Values that depend on variables are checked later, during 
 **Annotations:** only `@id("name")` is known (others warn). It must have one non-empty string
 that does not start with `~` (reserved for manual events, spec 5.2) and must be unique in the
 program; it applies to notes, rests, calls, loops and containers. Inside a loop or pattern the
-same statement runs several times, so every event would share the id: that is a warning.
+same statement runs several times; the events stay distinct because evaluation combines the name
+with the generation path (see Evaluation).
 
 **Warnings:** unreachable code (once per block), expression statements with no effect,
-unknown annotations, ids in repeated code.
+unknown annotations.
+
+## Evaluation
+
+`eval.hpp` / `compile.hpp`. `evaluate(program, sema)` runs an error-free analyzed program and builds
+a `core::Project`; `compile(source)` runs lex, parse, analysis and evaluation and merges the
+diagnostics (evaluation only runs when there are no syntax or semantic errors). Loops, functions and
+patterns are expanded here, never during playback.
+
+**Timeline.** A part is a sequential timeline: `note` and `rest` advance a cursor, and a trailing
+rest counts toward the part's length. The parts and sections of a track follow one another
+(`Part::name` is the section path, e.g. `chorus/p2`; sections themselves are not in the model);
+tracks all start at tick 0. A duration is a fraction of a whole note, 1920 ticks, and must land on
+a tick: `1/3` (640) and `1/12` (160) do, `1/7` does not and is an error rather than a rounding.
+Chords are not expressible in one part yet (use parallel tracks).
+
+**Tempo and meter.** At the top level they set the initial value. Inside a track (between parts) or
+a part they take effect at the current position. All tempo changes merge into one project-wide map
+in time order; two different values at one position are a conflict (equal repeats are fine). A
+meter change must start on a bar line (`eval.meter-not-on-barline`).
+
+**Values.** `int`, `ratio` (exact), `float`, `bool`, `string`, `note`, lists and ranges. Values cross
+typed boundaries with the implicit conversions (`let f: float = 2;` holds `2.0`, so `f ** -1` is
+`0.5`). Lists have value semantics (assignment copies; internally copy-on-write); a `for` over a
+list iterates a snapshot. Names are lexical: a function sees the program scope, never its caller's
+locals. Runtime-only checks: pitch 0..127, durations, tempo, division by zero, negative integer
+exponent, overflow, list indexing, and use of a global before it has a value.
+
+**Event identity** (spec 5.2). The identity of a generated note is built from its *generation path*:
+- `@id("n")` on the note gives the name `n`; the `@id` names of enclosing containers, calls and
+  loops are prefixed (`song/chorus/n`). The path holds the loop iteration indices, so an id inside
+  a loop or pattern is distinct per iteration, and named identities survive edits elsewhere in
+  the file.
+- A note without `@id` is identified by its source node plus the path. Node ids shift when text
+  is inserted above, so these identities are not stable across edits; use `@id` where overrides
+  matter.
+- Path encoding: a loop iteration is its index; a call of a pattern *without* `@id` is the marker
+  `0xFFFFFFFF` followed by the high and low halves of the call's node id (unambiguous because
+  indices stay below 2^32-1 under the step limit).
+
+**Provenance.** `Authored` for a note executed once outside loops and patterns, `Generated`
+otherwise, with `generator` listing the chain ("pattern phrase > for i"), and the file/line/column
+of the note statement (`EvalOptions::file`).
+
+**Errors and recovery.** A runtime error ends the current top-level statement (the rest of the
+program, e.g. other tracks, still evaluates) and keeps what was built before it. A failed `let`
+leaves a placeholder so later uses stop quietly instead of cascading.
+
+**Limits** (spec 10.7), in `EvalLimits`: 5,000,000 steps (statements, loop iterations, calls), call
+depth 128, 1,000,000 events, 1,000,000-element lists. Hitting one stops everything and sets
+`completed = false`. Recursion at the maximum depth uses well under 128 KB of stack in a Release
+build, so the default is safe for worker threads with small stacks. `EvalOptions::stop` (a
+`std::stop_token`) cancels evaluation cooperatively, so live coding can abandon a stale run.
 
 ## Not done yet
 
-- Evaluation into the Musical Core (expanding loops and patterns, provenance, event identity),
-  and checks of values only known at evaluation time (pitch of a loop variable, etc.).
+- Chords/simultaneous notes within a part; position-based placement (`at`) and tempo ramps.
+- Phoneme events, expression lanes and automation in the language; per-track settings other than
+  `voice("...")`.
 - Type inference for parameters and return types, generics, modules and qualified names.
-- Phonetic-hint syntax; per-track properties such as the voicebank (for now `voice("...")`).
-- Tempo/meter changes at a position, `match`, enums (keywords are reserved).
-- Reconciling node identity across edits (needs a tree-diff against the previous parse).
+- Phonetic-hint syntax; `match`, enums (keywords are reserved).
+- Incremental evaluation and reconciling node identity across edits (needs a tree-diff against
+  the previous parse); live-coding integration with the renderer and scheduler.
 - Source > 4 GiB is refused (spans use 32-bit offsets).

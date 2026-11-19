@@ -96,6 +96,15 @@ std::optional<Rational> make_ratio(std::int64_t num, std::int64_t den) {
   return Rational{num / g, den / g};
 }
 
+int compare_ratio(const Rational& a, const Rational& b) {
+  const auto l = mul_ck(a.num, b.den);
+  const auto r = mul_ck(b.num, a.den);
+  if (l && r) return *l < *r ? -1 : (*l > *r ? 1 : 0);
+  const long double x = static_cast<long double>(a.num) / static_cast<long double>(a.den);
+  const long double y = static_cast<long double>(b.num) / static_cast<long double>(b.den);
+  return x < y ? -1 : (x > y ? 1 : 0);
+}
+
 std::optional<double> as_double(const ConstValue& v) {
   if (const auto* i = std::get_if<std::int64_t>(&v)) return static_cast<double>(*i);
   if (const auto* r = std::get_if<Rational>(&v)) return static_cast<double>(r->num) / static_cast<double>(r->den);
