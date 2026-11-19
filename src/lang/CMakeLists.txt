@@ -1,4 +1,4 @@
-add_library(lvce_lang lang.cpp source.cpp lexer.cpp ast.cpp parser.cpp const_fold.cpp sema.cpp)
+add_library(lvce_lang lang.cpp source.cpp lexer.cpp ast.cpp parser.cpp const_fold.cpp sema.cpp eval.cpp compile.cpp)
 add_library(lvce::lang ALIAS lvce_lang)
 target_include_directories(lvce_lang PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(lvce_lang PUBLIC lvce_core PRIVATE lvce_options)

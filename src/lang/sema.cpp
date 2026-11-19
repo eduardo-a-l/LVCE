@@ -107,7 +107,6 @@ struct Ctx {
   Where where = Where::Top;
   bool in_loop = false;
   bool nested = false;  // inside a block ({...}, if, loop) of the enclosing construct
-  int repeat = 0;  // > 0 inside a loop or a pattern body: code that may run several times
   Type ret = kUnit;
   bool is_pattern = false;
   bool has_declared_ret = false;
@@ -610,7 +609,7 @@ class Analyzer {
 
   // -- annotations ----------------------------------------------------------------------------
 
-  void check_annotations(const Stmt& s, const Ctx& ctx) {
+  void check_annotations(const Stmt& s) {
     for (const auto& a : s.annotations) {
       if (a.name != "id") {
         warn("sema.unknown-annotation", "unknown annotation '@" + a.name + "' (known: @id)", a.span);
@@ -635,10 +634,6 @@ class Analyzer {
       }
       if (!ids_seen_.insert(name->value).second) {
         error("sema.duplicate-id", "the id \"" + name->value + "\" is used more than once", a.span);
-      }
-      if (ctx.repeat > 0) {
-        warn("sema.id-in-repeated-context",
-             "this code may run several times, so every event it produces would share the id \"" + name->value + "\"", a.span);
       }
     }
   }
@@ -701,7 +696,7 @@ class Analyzer {
   }
 
   void analyze_stmt(const Stmt& s, const Ctx& ctx) {
-    check_annotations(s, ctx);
+    check_annotations(s);
     std::visit([&](const auto& n) { analyze_node(s, n, ctx); }, s.node);
   }
 
@@ -835,7 +830,6 @@ class Analyzer {
     condition(n.cond.get());
     Ctx inner = ctx;
     inner.in_loop = true;
-    ++inner.repeat;
     analyze_block(n.body, inner);
   }
 
@@ -858,7 +852,6 @@ class Analyzer {
     }
     Ctx inner = ctx;
     inner.in_loop = true;
-    ++inner.repeat;
     analyze_block(n.body, inner);
     pop_scope();
   }
@@ -908,7 +901,6 @@ class Analyzer {
     }
     Ctx c;
     c.where = inner;
-    c.repeat = ctx.repeat;
     push_scope();
     analyze_stmts(n.body.stmts, c);
     pop_scope();
@@ -927,7 +919,6 @@ class Analyzer {
     c.is_pattern = n.is_pattern;
     c.ret = sym.type;
     c.has_declared_ret = !n.is_pattern && n.return_type != nullptr;
-    c.repeat = n.is_pattern ? 1 : 0;
     push_scope();
     for (std::size_t i = 0; i < n.params.size(); ++i) {
       Symbol p;

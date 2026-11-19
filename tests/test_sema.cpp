@@ -416,12 +416,9 @@ TEST_CASE("sema: annotations", "[lang][sema]") {
   CHECK(codes("@id(\"x\") let a = 1;") == V{"sema.misplaced-annotation"});
   CHECK(codes("track t { part p { @color(\"red\") note C4 1/4; } }") == V{"sema.unknown-annotation"});
 
-  SECTION("an id in code that runs several times is only a warning") {
-    const auto o = run("track t { part p { for i in 0..4 { @id(\"n\") note C4 1/4; } } }");
-    REQUIRE(o.sema.diagnostics.size() == 1);
-    CHECK(o.sema.diagnostics[0].code == "sema.id-in-repeated-context");
-    CHECK(o.sema.diagnostics[0].severity == Severity::Warning);
-    CHECK(codes("pattern p() { @id(\"n\") rest 1; }") == V{"sema.id-in-repeated-context"});
+  SECTION("an id inside a loop or pattern is fine: the generation path keeps events distinct") {
+    CHECK(codes("track t { part p { for i in 0..4 { @id(\"n\") note C4 1/4; } } }").empty());
+    CHECK(codes("pattern p() { @id(\"n\") rest 1; }").empty());
   }
 }
 

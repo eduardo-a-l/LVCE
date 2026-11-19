@@ -27,6 +27,10 @@ using ConstValue = std::variant<std::int64_t, Rational, double, bool, std::strin
 [[nodiscard]] std::optional<ConstValue> fold_unary(TokenKind op, const ConstValue& v);
 [[nodiscard]] std::optional<ConstValue> fold_binary(TokenKind op, const ConstValue& a, const ConstValue& b);
 
+// Three-way comparison of two ratios: exact when the cross products fit in 64 bits, otherwise
+// by floating point (only reachable for absurdly large numerators and denominators).
+[[nodiscard]] int compare_ratio(const Rational& a, const Rational& b);
+
 // Numeric view of a constant (int, ratio or float); nullopt for other kinds.
 [[nodiscard]] std::optional<double> as_double(const ConstValue& v);
 [[nodiscard]] std::optional<Rational> as_ratio(const ConstValue& v);  // int or ratio only
