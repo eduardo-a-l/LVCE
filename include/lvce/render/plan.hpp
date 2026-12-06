@@ -19,7 +19,9 @@
 //     first note this is BEFORE time zero, see RenderPlan::pre_roll_s);
 //   * it is audible until the next segment's crossfade ends: note_end - Pn + On, i.e.
 //     audible = P + note_length + (On - Pn); with no adjacent next phoneme, audible = P + length;
-//   * it fades in over its own overlap when it follows another phoneme, and out over On.
+//   * it fades in over its own overlap when it follows another phoneme, and out over On;
+//   * a NEGATIVE overlap (common in real banks) means no crossfade and a gap: the previous phoneme
+//     ends |On| ms before this one starts, and short default fades are used.
 // The requested resampler length is `audible` rounded UP to a multiple of the granularity, so small
 // edits to neighbours do not change the request and keep the cache valid.
 #include <cstdint>

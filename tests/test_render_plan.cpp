@@ -259,14 +259,34 @@ TEST_CASE("plan: events may arrive in any order", "[render][plan]") {
   CHECK(plan.segments[0].precedes_next);
 }
 
-TEST_CASE("plan: odd oto values are tolerated", "[render][plan]") {
+TEST_CASE("plan: a negative preutterance is clamped", "[render][plan]") {
   TempDir d;
-  const auto bank = make_bank(d, {{"あ", 0, 50, 0, -30, -10}});
+  const auto bank = make_bank(d, {{"あ", 0, 50, 0, -30, 20}});
   const auto plan = plan_render(tempo120(), std::vector{ev(bank, "あ", 480, 480)}, bank, opts());
   REQUIRE(plan.segments.size() == 1);
-  CHECK(codes(plan) == std::vector<std::string>{"render.negative-oto-timing"});
+  CHECK(codes(plan) == std::vector<std::string>{"render.negative-preutterance"});
   CHECK(plan.diagnostics[0].severity == PlanDiagnostic::Severity::Note);
   CHECK_THAT(plan.segments[0].start_s, WithinAbs(0.5, 1e-9));  // treated as preutterance 0
+}
+
+TEST_CASE("plan: a negative overlap is a gap, not a crossfade", "[render][plan]") {
+  TempDir d;
+  // B is a plosive-like entry with overlap -10 ms, as in real banks.
+  const auto bank = make_bank(d, {{"あ", 0, 50, 0, 80, 30}, {"か", 0, 50, 0, 60, -10}});
+  const auto plan = plan_render(tempo120(), std::vector{ev(bank, "あ", 0, 480), ev(bank, "か", 480, 480)}, bank, opts());
+  REQUIRE(plan.segments.size() == 2);
+  CHECK(plan.diagnostics.empty());  // normal data, not a problem
+  const auto& a = plan.segments[0];
+  const auto& b = plan.segments[1];
+  CHECK(a.precedes_next);
+  CHECK(b.follows_previous);
+  CHECK_THAT(b.start_s, WithinAbs(0.44, 1e-9));
+  // A ends 10 ms before B begins.
+  CHECK_THAT(a.end_s(), WithinAbs(b.start_s - 0.010, 1e-9));
+  CHECK_THAT(a.audible_s, WithinAbs(0.080 + 0.500 + (-0.010 - 0.060), 1e-9));
+  // No crossfade: both sides use the short defaults.
+  CHECK_THAT(b.fade_in_s, WithinAbs(0.005, 1e-9));
+  CHECK_THAT(a.fade_out_s, WithinAbs(0.010, 1e-9));
 }
 
 TEST_CASE("plan: cache keys cover what changes the audio, and only that", "[render][plan][cache]") {
@@ -419,7 +439,7 @@ track vocal {
   PlanOptions o;
   o.resampler_id = "real-bank-test";
   const auto plan = plan_render(song.project.tempo, phon.events, *bank, o);
-  CHECK(plan.diagnostics.empty());
+  CHECK(plan.diagnostics.empty());  // the bank's -10 ms overlaps are normal and not reported
   REQUIRE(plan.segments.size() == phon.events.size());
   for (const auto& s : plan.segments) {
     INFO("alias " << s.alias);

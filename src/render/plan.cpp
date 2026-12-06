@@ -88,12 +88,15 @@ RenderPlan plan_render(const core::TempoMap& tempo, std::span<const phonemizer::
     Candidate c;
     c.event = &e;
     c.entry = &entry;
-    if (entry.oto.preutterance < 0 || entry.oto.overlap < 0) {
-      diag(PlanDiagnostic::Severity::Note, "render.negative-oto-timing",
-           "alias '" + e.alias + "' has a negative preutterance or overlap; it was treated as 0", e);
+    if (entry.oto.preutterance < 0) {
+      diag(PlanDiagnostic::Severity::Note, "render.negative-preutterance",
+           "alias '" + e.alias + "' has a negative preutterance; it was treated as 0", e);
     }
     c.pre_ms = std::max(0.0, entry.oto.preutterance);
-    c.overlap_ms = std::max(0.0, entry.oto.overlap);
+    // A NEGATIVE overlap is normal (50 of the 319 entries of the Kasane Teto bank have -10) and is
+    // kept: it means "do not crossfade, leave a gap of that size before this phoneme", and the
+    // audible-length formula below then ends the previous phoneme that much before this one starts.
+    c.overlap_ms = entry.oto.overlap;
     cands[i] = c;
   }
 
@@ -131,8 +134,11 @@ RenderPlan plan_render(const core::TempoMap& tempo, std::span<const phonemizer::
     seg.audible_s = audible_ms / 1000.0;
     seg.follows_previous = prev != nullptr;
     seg.precedes_next = next != nullptr;
-    seg.fade_in_s = std::min(prev ? c.overlap_ms : options.default_fade_in_ms, audible_ms) / 1000.0;
-    seg.fade_out_s = std::min(next ? next->overlap_ms : options.default_fade_out_ms, audible_ms) / 1000.0;
+    // A crossfade needs a positive overlap; otherwise (rest, or a negative overlap) use the short default.
+    const double fade_in_ms = prev && c.overlap_ms > 0 ? c.overlap_ms : options.default_fade_in_ms;
+    const double fade_out_ms = next && next->overlap_ms > 0 ? next->overlap_ms : options.default_fade_out_ms;
+    seg.fade_in_s = std::min(fade_in_ms, audible_ms) / 1000.0;
+    seg.fade_out_s = std::min(fade_out_ms, audible_ms) / 1000.0;
 
     ResamplerRequest& r = seg.request;
     r.input_wav = c.entry->sample_path;
