@@ -1,0 +1,181 @@
+#include <lvce/render/plan.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <system_error>
+
+namespace lvce::render {
+namespace {
+
+std::string utf8(const std::filesystem::path& p) {
+  const auto u = p.u8string();
+  return std::string(u.begin(), u.end());
+}
+
+std::string num(double v) {
+  char buf[40];
+  std::snprintf(buf, sizeof buf, "%.9g", v);
+  return buf;
+}
+
+std::uint64_t fnv1a(const std::string& s) {
+  std::uint64_t h = 1469598103934665603ULL;
+  for (const char c : s) {
+    h ^= static_cast<unsigned char>(c);
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+std::string file_stamp(const std::filesystem::path& p) {
+  std::error_code ec;
+  const auto size = std::filesystem::file_size(p, ec);
+  if (ec) return "absent";
+  const auto mtime = std::filesystem::last_write_time(p, ec);
+  const auto ticks = ec ? 0 : static_cast<long long>(mtime.time_since_epoch().count());
+  return std::to_string(size) + ":" + std::to_string(ticks);
+}
+
+struct Candidate {
+  const phonemizer::PhonemeEvent* event = nullptr;
+  const voicebank::ResolvedEntry* entry = nullptr;
+  double pre_ms = 0;
+  double overlap_ms = 0;
+};
+
+}  // namespace
+
+std::string RenderKey::filename_stem() const {
+  char buf[20];
+  std::snprintf(buf, sizeof buf, "%016llx", static_cast<unsigned long long>(hash));
+  return buf;
+}
+
+std::string default_sample_fingerprint(const std::filesystem::path& sample) {
+  std::filesystem::path frq = sample;
+  frq.replace_extension();
+  frq += "_wav.frq";  // the f0 analysis many resamplers read; it changes the rendered pitch contour
+  return file_stamp(sample) + "|" + file_stamp(frq);
+}
+
+RenderPlan plan_render(const core::TempoMap& tempo, std::span<const phonemizer::PhonemeEvent> events,
+                       const voicebank::Voicebank& bank, const PlanOptions& options) {
+  RenderPlan plan;
+  const auto fingerprint = options.sample_fingerprint ? options.sample_fingerprint : default_sample_fingerprint;
+  auto diag = [&](PlanDiagnostic::Severity sev, std::string code, std::string message, const phonemizer::PhonemeEvent& e) {
+    plan.diagnostics.push_back(PlanDiagnostic{sev, std::move(code), std::move(message), e.note});
+  };
+
+  std::vector<const phonemizer::PhonemeEvent*> ordered;
+  ordered.reserve(events.size());
+  for (const auto& e : events) ordered.push_back(&e);
+  std::stable_sort(ordered.begin(), ordered.end(), [](const auto* a, const auto* b) {
+    return a->start != b->start ? a->start < b->start : a->index < b->index;
+  });
+
+  // Which events can actually be rendered; the others are silence (and break adjacency).
+  std::vector<std::optional<Candidate>> cands(ordered.size());
+  for (std::size_t i = 0; i < ordered.size(); ++i) {
+    const auto& e = *ordered[i];
+    if (!e.resolved() || !e.entry || e.duration.value <= 0) continue;  // already reported by the phonemizer
+    const auto& entry = bank.at(*e.entry);
+    if (!entry.sample_exists) {
+      diag(PlanDiagnostic::Severity::Warning, "render.sample-missing",
+           "the sample file for alias '" + e.alias + "' does not exist: " + utf8(entry.sample_path) + "; this phoneme will be silent", e);
+      continue;
+    }
+    Candidate c;
+    c.event = &e;
+    c.entry = &entry;
+    if (entry.oto.preutterance < 0) {
+      diag(PlanDiagnostic::Severity::Note, "render.negative-preutterance",
+           "alias '" + e.alias + "' has a negative preutterance; it was treated as 0", e);
+    }
+    c.pre_ms = std::max(0.0, entry.oto.preutterance);
+    // A NEGATIVE overlap is normal (50 of the 319 entries of the Kasane Teto bank have -10) and is
+    // kept: it means "do not crossfade, leave a gap of that size before this phoneme", and the
+    // audible-length formula below then ends the previous phoneme that much before this one starts.
+    c.overlap_ms = entry.oto.overlap;
+    cands[i] = c;
+  }
+
+  auto end_ticks = [](const phonemizer::PhonemeEvent& e) { return e.start.value + e.duration.value; };
+
+  double min_start = 0;
+  for (std::size_t i = 0; i < ordered.size(); ++i) {
+    if (!cands[i]) continue;
+    const Candidate& c = *cands[i];
+    const auto& e = *c.event;
+    // Adjacent means the neighbour starts no later than this phoneme ends (legato or overlapping).
+    const Candidate* prev = (i > 0 && cands[i - 1] && end_ticks(*cands[i - 1]->event) >= e.start.value) ? &*cands[i - 1] : nullptr;
+    const Candidate* next = (i + 1 < ordered.size() && cands[i + 1] && cands[i + 1]->event->start.value <= end_ticks(e)) ? &*cands[i + 1] : nullptr;
+
+    const double onset_s = tempo.to_seconds(e.start).value;
+    const double end_s = tempo.to_seconds(core::Ticks{end_ticks(e)}).value;
+    const double length_ms = (end_s - onset_s) * 1000.0;
+    const double tail_ms = next ? next->overlap_ms - next->pre_ms : 0.0;
+    double after_onset_ms = length_ms + tail_ms;
+    if (after_onset_ms < options.min_audible_ms) {
+      diag(PlanDiagnostic::Severity::Warning, "render.masked-by-next",
+           "the next phoneme's preutterance covers almost all of '" + e.alias + "'; it is kept for " + num(options.min_audible_ms) + " ms", e);
+      after_onset_ms = options.min_audible_ms;
+    }
+    const double audible_ms = c.pre_ms + after_onset_ms;
+    const double granularity = std::max(1.0, options.request_granularity_ms);
+    const double request_ms = std::ceil(audible_ms / granularity) * granularity;
+
+    RenderSegment seg;
+    seg.note = e.note;
+    seg.index = e.index;
+    seg.alias = e.alias;
+    seg.onset_s = onset_s;
+    seg.start_s = onset_s - c.pre_ms / 1000.0;
+    seg.audible_s = audible_ms / 1000.0;
+    seg.follows_previous = prev != nullptr;
+    seg.precedes_next = next != nullptr;
+    // A crossfade needs a positive overlap; otherwise (rest, or a negative overlap) use the short default.
+    const double fade_in_ms = prev && c.overlap_ms > 0 ? c.overlap_ms : options.default_fade_in_ms;
+    const double fade_out_ms = next && next->overlap_ms > 0 ? next->overlap_ms : options.default_fade_out_ms;
+    seg.fade_in_s = std::min(fade_in_ms, audible_ms) / 1000.0;
+    seg.fade_out_s = std::min(fade_out_ms, audible_ms) / 1000.0;
+
+    ResamplerRequest& r = seg.request;
+    r.input_wav = c.entry->sample_path;
+    r.midi_note = e.midi_note;
+    r.velocity = 100.0;
+    r.flags = options.flags;
+    r.offset_ms = c.entry->oto.offset;
+    r.length_ms = request_ms;
+    r.consonant_ms = c.entry->oto.consonant;
+    r.cutoff_ms = c.entry->oto.cutoff;
+    r.volume = 100.0;
+    r.modulation = 0.0;
+    r.tempo_bpm = tempo.bpm_at(e.start);
+
+    // Everything that changes the audio the resampler returns, and nothing that only changes where
+    // it is placed (onset, preutterance, overlap): moving a note must not invalidate its render.
+    std::string k = "lvce-render-key/1\n";
+    k += "resampler=" + options.resampler_id + "\n";
+    k += "sample_rate=" + std::to_string(options.sample_rate) + "\n";
+    k += "sample=" + utf8(c.entry->sample_path.filename()) + "|" + fingerprint(c.entry->sample_path) + "\n";
+    k += "alias=" + e.alias + "\n";
+    k += "midi=" + std::to_string(r.midi_note) + "\n";
+    k += "offset=" + num(r.offset_ms) + "\nconsonant=" + num(r.consonant_ms) + "\ncutoff=" + num(r.cutoff_ms) + "\n";
+    k += "length=" + num(r.length_ms) + "\ntempo=" + num(r.tempo_bpm) + "\n";
+    k += "velocity=" + num(r.velocity) + "\nvolume=" + num(r.volume) + "\nmodulation=" + num(r.modulation) + "\n";
+    k += "flags=" + r.flags + "\nbend=";
+    for (const int b : r.pitch_bend_cents) k += std::to_string(b) + ",";
+    k += "\n";
+    seg.key.hash = fnv1a(k);
+    seg.key.canonical = std::move(k);
+
+    min_start = std::min(min_start, seg.start_s);
+    plan.end_s = std::max(plan.end_s, seg.end_s());
+    plan.segments.push_back(std::move(seg));
+  }
+  plan.pre_roll_s = -min_start;
+  return plan;
+}
+
+}  // namespace lvce::render

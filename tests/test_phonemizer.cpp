@@ -331,6 +331,8 @@ TEST_CASE("ja-cv: '+' holds the previous phoneme at the new pitch", "[phonemizer
   CHECK(r.events[1].symbol == "か");
   CHECK_FALSE(r.events[0].continuation);
   CHECK(r.events[1].start.value == 480);
+  CHECK(r.events[0].midi_note == 60);
+  CHECK(r.events[1].midi_note == 64);  // the held phoneme takes the new note's pitch
   CHECK(r.diagnostics.empty());
   CHECK(diag_codes(run(bank, {note(0, 480, "+")})) == V{"phonemizer.continuation-without-previous"});
   CHECK(diag_codes(run(bank, {note(0, 480, "か"), note(960, 480, "+")})) == V{"phonemizer.continuation-without-previous"});  // after a rest

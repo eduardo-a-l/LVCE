@@ -45,6 +45,7 @@ struct PhonemeEvent {
   // The matching oto entry (the first, if several sub-banks share the alias). It indexes into the
   // Voicebank passed to phonemize(), so it is valid only while that voicebank is alive.
   std::optional<voicebank::AliasRef> entry;
+  int midi_note = 60;    // the note's pitch (a continuation takes the new note's pitch)
   core::Ticks start;     // nominal onset, absolute
   core::Ticks duration;  // until the next phoneme of the note, or the end of the note
   bool phrase_start = false;  // the phoneme follows silence (a "- x" style alias was preferred)
