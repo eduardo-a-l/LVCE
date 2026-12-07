@@ -1,5 +1,6 @@
 #include <lvce/render/audio_io.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -155,11 +156,14 @@ std::expected<std::string, std::string> encode_wav(const AudioBuffer& a, WavSamp
       std::memcpy(&raw, &s, sizeof raw);
       put32(out, raw);
     } else {
-      const float c = s < -1.0F ? -1.0F : (s > 1.0F ? 1.0F : s);
+      // Scale by 2^(bits-1), the exact inverse of decoding, and clamp to the representable range
+      // (so +1.0 becomes the largest positive value, and 16-bit audio round-trips exactly).
       if (format == WavSampleFormat::Pcm16) {
-        put16(out, static_cast<std::uint32_t>(static_cast<std::uint16_t>(static_cast<std::int16_t>(std::lrintf(c * 32767.0F)))));
+        const float scaled = std::clamp(s * 32768.0F, -32768.0F, 32767.0F);
+        put16(out, static_cast<std::uint32_t>(static_cast<std::uint16_t>(static_cast<std::int16_t>(std::lrintf(scaled)))));
       } else {
-        const auto v = static_cast<std::int32_t>(std::lrintf(c * 8388607.0F));
+        const float scaled = std::clamp(s * 8388608.0F, -8388608.0F, 8388607.0F);
+        const auto v = static_cast<std::int32_t>(std::lrintf(scaled));
         const auto u = static_cast<std::uint32_t>(v) & 0xFFFFFFU;
         put16(out, u & 0xFFFFU);
         out.push_back(static_cast<char>((u >> 16) & 0xFFU));
