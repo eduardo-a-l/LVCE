@@ -1,4 +1,4 @@
-set(LVCE_RENDER_SOURCES render.cpp utau_cli.cpp external_tools.cpp wav.cpp resampler_probe.cpp sample_staging.cpp plan.cpp)
+set(LVCE_RENDER_SOURCES render.cpp utau_cli.cpp external_tools.cpp wav.cpp resampler_probe.cpp sample_staging.cpp plan.cpp audio_io.cpp tone_resampler.cpp)
 if(WIN32)
   list(APPEND LVCE_RENDER_SOURCES process_win.cpp)
 else()
