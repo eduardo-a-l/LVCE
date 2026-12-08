@@ -1,0 +1,61 @@
+#pragma once
+// The whole audio pipeline for a project: phonemize each track, plan, render (with the cache), and
+// mix everything into one buffer. This is the function behind `lvce_render` and, later, behind
+// export (spec 16.4). It runs outside the audio callback.
+//
+// One voicebank is used for every track for now (selecting a bank per track from `voice("...")`
+// needs a voicebank registry that does not exist yet).
+#include <cstddef>
+#include <stop_token>
+#include <string>
+#include <vector>
+
+#include <lvce/core/model.hpp>
+#include <lvce/render/audio_io.hpp>
+#include <lvce/render/backend.hpp>
+#include <lvce/render/cache.hpp>
+#include <lvce/render/executor.hpp>
+#include <lvce/render/mixer.hpp>
+#include <lvce/render/plan.hpp>
+#include <lvce/voicebank/loader.hpp>
+
+namespace lvce::render {
+
+struct SongRenderOptions {
+  std::string phonemizer_id = "ja-cv";
+  PlanOptions plan;  // set resampler_id: it is part of every cache key
+  ExecutorOptions exec;
+  MixOptions mix;
+  std::vector<std::string> only_tracks;  // render just these tracks (by name); empty = all
+};
+
+struct SongDiagnostic {
+  enum class Severity { Note, Warning, Error };
+  Severity severity = Severity::Warning;
+  std::string stage;  // "phonemizer", "plan", "render" or "mix"
+  std::string code;
+  std::string message;
+  std::string track;
+};
+
+struct SongRenderResult {
+  AudioBuffer audio;      // all tracks mixed; time zero is at pre_roll_s into the buffer
+  double pre_roll_s = 0;
+  double peak = 0;
+  std::vector<SongDiagnostic> diagnostics;
+  // Totals over all tracks (segments).
+  std::size_t segments = 0;
+  std::size_t cached = 0;
+  std::size_t rendered = 0;
+  std::size_t failed = 0;
+  std::size_t cancelled = 0;
+  std::size_t renders_launched = 0;
+
+  // True when every planned segment is in the output (nothing failed or was cancelled).
+  [[nodiscard]] bool complete() const noexcept { return failed == 0 && cancelled == 0; }
+};
+
+[[nodiscard]] SongRenderResult render_project(const core::Project& project, const voicebank::Voicebank& bank, Resampler& resampler,
+                                              RenderCache& cache, const SongRenderOptions& options = {}, std::stop_token stop = {});
+
+}  // namespace lvce::render
