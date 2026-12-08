@@ -523,6 +523,8 @@ TEST_CASE("mixer: arbitrary segments never read or write out of range", "[audio]
     const auto m = mix(segs, o);
     INFO("round " << round);
     CHECK(m.pre_roll_s >= 0);
-    for (const float v : m.audio.samples) CHECK(std::isfinite(v));
+    bool all_finite = true;
+    for (const float v : m.audio.samples) all_finite = all_finite && std::isfinite(v);
+    CHECK(all_finite);
   }
 }
