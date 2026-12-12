@@ -1,0 +1,74 @@
+#include <lvce/render/render_project.hpp>
+
+#include <algorithm>
+
+#include <lvce/phonemizer/phonemizer.hpp>
+
+namespace lvce::render {
+
+SongRenderResult render_project(const core::Project& project, const voicebank::Voicebank& bank, Resampler& resampler, RenderCache& cache,
+                                const SongRenderOptions& options, std::stop_token stop) {
+  using Sev = SongDiagnostic::Severity;
+  SongRenderResult out;
+  auto add = [&](Sev sev, std::string stage, std::string code, std::string message, const std::string& track) {
+    out.diagnostics.push_back(SongDiagnostic{sev, std::move(stage), std::move(code), std::move(message), track});
+  };
+
+  const auto phonemizer = phonemizer::make_phonemizer(options.phonemizer_id);
+  if (!phonemizer) {
+    add(Sev::Error, "phonemizer", "render.unknown-phonemizer", "unknown phonemizer '" + options.phonemizer_id + "'", "");
+    return out;
+  }
+
+  std::vector<MixSegment> mix_segments;
+  for (const auto& track : project.tracks) {
+    if (!options.only_tracks.empty() && std::find(options.only_tracks.begin(), options.only_tracks.end(), track.name) == options.only_tracks.end()) continue;
+    if (stop.stop_requested()) {
+      add(Sev::Note, "render", "render.cancelled", "rendering was cancelled", track.name);
+      break;
+    }
+    const auto phon = phonemizer->phonemize(phonemizer::collect_notes(track), bank);
+    for (const auto& d : phon.diagnostics) {
+      add(d.severity == phonemizer::PhonemeDiagnostic::Severity::Note ? Sev::Note : Sev::Warning, "phonemizer", d.code, d.message, track.name);
+    }
+    const auto plan = plan_render(project.tempo, phon.events, bank, options.plan);
+    for (const auto& d : plan.diagnostics) {
+      add(d.severity == PlanDiagnostic::Severity::Note ? Sev::Note : Sev::Warning, "plan", d.code, d.message, track.name);
+    }
+    const auto exec = execute_plan(plan, resampler, cache, options.exec, stop);
+    out.segments += plan.segments.size();
+    out.cached += exec.cached;
+    out.rendered += exec.rendered;
+    out.failed += exec.failed;
+    out.cancelled += exec.cancelled;
+    out.renders_launched += exec.renders_launched;
+    for (std::size_t i = 0; i < plan.segments.size(); ++i) {
+      const auto& seg = plan.segments[i];
+      const auto& res = exec.segments[i];
+      if (res.status == SegmentStatus::Failed) {
+        add(Sev::Error, "render", "render.segment-failed", "'" + seg.alias + "' could not be rendered: " + res.message, track.name);
+      }
+      if (!res.audio) continue;
+      MixSegment m;
+      m.start_s = seg.start_s;
+      m.audible_s = seg.audible_s;
+      m.fade_in_s = seg.fade_in_s;
+      m.fade_out_s = seg.fade_out_s;
+      m.audio = res.audio;
+      m.label = seg.alias;
+      mix_segments.push_back(std::move(m));
+    }
+    if (exec.cancelled > 0) add(Sev::Note, "render", "render.cancelled", "rendering was cancelled; this track is incomplete", track.name);
+  }
+
+  auto mixed = mix(mix_segments, options.mix);
+  for (const auto& d : mixed.diagnostics) {
+    add(d.severity == MixDiagnostic::Severity::Note ? Sev::Note : Sev::Warning, "mix", d.code, d.message, "");
+  }
+  out.audio = std::move(mixed.audio);
+  out.pre_roll_s = mixed.pre_roll_s;
+  out.peak = mixed.peak;
+  return out;
+}
+
+}  // namespace lvce::render

@@ -1,0 +1,262 @@
+// lvce_render: render an LVCE song to a WAV file.
+//
+//   lvce_render SONG.lvce --bank VOICEBANK_FOLDER --out SONG.wav [options]
+//
+//   --resampler PATH|tone  UTAU-style resampler executable, or "tone" for the built-in sine-tone
+//                          backend (no voicebank samples are used: it checks timing and pitch only)
+//   --cache FOLDER         render cache (default: <temp>/lvce-cache); kept between runs
+//   --stage-dir FOLDER     ASCII-only folder for copies of samples with non-ASCII paths (some
+//                          resamplers cannot open those); default <cache>/stage
+//   --phonemizer ID        default ja-cv          --track NAME   render only this track (repeatable)
+//   --jobs N               parallel renders       --timeout MS   per-segment limit (default 30000)
+//   --sample-rate HZ       default 44100          --channels 1|2 default 1
+//   --gain-db DB           default 0              --format 16|24|32f   default 16
+//   --flags TEXT           resampler flags        --resampler-id TEXT  override the cache identity
+//   --trim-pre-roll        drop audio before time zero (cuts the first consonant)
+//   --clear-cache          empty the cache first
+//
+// Exit codes: 0 ok, 1 bad usage / compile error / cannot load, 2 rendered but incomplete
+// (some segment failed or the run was interrupted).
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <stop_token>
+#include <string>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#endif
+
+#include <lvce/lang/compile.hpp>
+#include <lvce/render/audio_io.hpp>
+#include <lvce/render/cache.hpp>
+#include <lvce/render/external_tools.hpp>
+#include <lvce/render/render_project.hpp>
+#include <lvce/render/sample_staging.hpp>
+#include <lvce/render/tone_resampler.hpp>
+#include <lvce/voicebank/loader.hpp>
+
+namespace fs = std::filesystem;
+namespace render = lvce::render;
+namespace lang = lvce::lang;
+
+namespace {
+
+std::vector<std::string> utf8_args(int argc, char** argv) {
+#ifdef _WIN32
+  (void)argc;
+  (void)argv;
+  std::vector<std::string> out;
+  int n = 0;
+  LPWSTR* w = ::CommandLineToArgvW(::GetCommandLineW(), &n);
+  for (int i = 0; w && i < n; ++i) {
+    const int len = ::WideCharToMultiByte(CP_UTF8, 0, w[i], -1, nullptr, 0, nullptr, nullptr);
+    std::string s(static_cast<std::size_t>(len > 0 ? len - 1 : 0), '\0');
+    if (len > 1) ::WideCharToMultiByte(CP_UTF8, 0, w[i], -1, s.data(), len, nullptr, nullptr);
+    out.push_back(std::move(s));
+  }
+  if (w) ::LocalFree(w);
+  return out;
+#else
+  return {argv, argv + argc};
+#endif
+}
+
+fs::path path_from_utf8(const std::string& s) {
+  return fs::path(std::u8string(reinterpret_cast<const char8_t*>(s.data()), s.size()));
+}
+std::string utf8(const fs::path& p) {
+  const auto u = p.u8string();
+  return std::string(u.begin(), u.end());
+}
+
+std::stop_source g_stop;
+extern "C" void on_interrupt(int) { g_stop.request_stop(); }  // request_stop is async-signal-safe in practice
+
+void usage() {
+  std::cerr << "usage: lvce_render SONG.lvce --bank FOLDER --out OUT.wav [--resampler PATH|tone] [--cache FOLDER]\n"
+               "       [--stage-dir FOLDER] [--phonemizer ja-cv] [--track NAME]... [--jobs N] [--timeout MS]\n"
+               "       [--sample-rate HZ] [--channels 1|2] [--gain-db DB] [--format 16|24|32f] [--flags TEXT]\n"
+               "       [--resampler-id TEXT] [--trim-pre-roll] [--clear-cache]\n";
+}
+
+std::string tool_identity(const fs::path& exe) {
+  std::error_code ec;
+  const auto size = fs::file_size(exe, ec);
+  const auto mtime = fs::last_write_time(exe, ec);
+  return utf8(exe.filename()) + "|" + std::to_string(ec ? 0 : size) + "|" +
+         std::to_string(static_cast<long long>(mtime.time_since_epoch().count()));
+}
+
+const char* sev(lang::Severity s) {
+  switch (s) {
+    case lang::Severity::Error: return "error";
+    case lang::Severity::Warning: return "warning";
+    case lang::Severity::Note: return "note";
+  }
+  return "?";
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+#ifdef _WIN32
+  ::SetConsoleOutputCP(CP_UTF8);
+#endif
+  const auto args = utf8_args(argc, argv);
+  std::string song_arg, bank_arg, out_arg, resampler_arg = "tone", cache_arg, stage_arg, resampler_id_arg;
+  render::SongRenderOptions opt;
+  opt.plan.sample_rate = 44100;
+  long long timeout_ms = 30000;
+  std::string format = "16";
+  bool trim_pre_roll = false, clear_cache = false;
+
+  for (std::size_t i = 1; i < args.size(); ++i) {
+    const std::string& a = args[i];
+    const auto next = [&]() -> const std::string* { return i + 1 < args.size() ? &args[++i] : nullptr; };
+    const std::string* v = nullptr;
+    if (a == "--bank" && (v = next())) bank_arg = *v;
+    else if (a == "--out" && (v = next())) out_arg = *v;
+    else if (a == "--resampler" && (v = next())) resampler_arg = *v;
+    else if (a == "--cache" && (v = next())) cache_arg = *v;
+    else if (a == "--stage-dir" && (v = next())) stage_arg = *v;
+    else if (a == "--phonemizer" && (v = next())) opt.phonemizer_id = *v;
+    else if (a == "--track" && (v = next())) opt.only_tracks.push_back(*v);
+    else if (a == "--jobs" && (v = next())) opt.exec.jobs = static_cast<unsigned>(std::max(0, std::atoi(v->c_str())));
+    else if (a == "--timeout" && (v = next())) timeout_ms = std::atoll(v->c_str());
+    else if (a == "--sample-rate" && (v = next())) opt.mix.sample_rate = static_cast<std::uint32_t>(std::max(8000, std::atoi(v->c_str())));
+    else if (a == "--channels" && (v = next())) opt.mix.channels = static_cast<std::uint16_t>(std::atoi(v->c_str()) == 2 ? 2 : 1);
+    else if (a == "--gain-db" && (v = next())) opt.mix.gain_db = std::atof(v->c_str());
+    else if (a == "--format" && (v = next())) format = *v;
+    else if (a == "--flags" && (v = next())) opt.plan.flags = *v;
+    else if (a == "--resampler-id" && (v = next())) resampler_id_arg = *v;
+    else if (a == "--trim-pre-roll") trim_pre_roll = true;
+    else if (a == "--clear-cache") clear_cache = true;
+    else if (!a.empty() && a[0] != '-' && song_arg.empty()) song_arg = a;
+    else {
+      std::cerr << "unknown or incomplete option: " << a << "\n";
+      usage();
+      return 1;
+    }
+  }
+  if (song_arg.empty() || bank_arg.empty() || out_arg.empty()) {
+    usage();
+    return 1;
+  }
+  opt.mix.sample_rate = std::max<std::uint32_t>(opt.mix.sample_rate, 8000);
+  opt.plan.sample_rate = static_cast<int>(opt.mix.sample_rate);
+  render::WavSampleFormat wav_format = render::WavSampleFormat::Pcm16;
+  if (format == "24") wav_format = render::WavSampleFormat::Pcm24;
+  else if (format == "32f") wav_format = render::WavSampleFormat::Float32;
+  else if (format != "16") {
+    std::cerr << "--format must be 16, 24 or 32f\n";
+    return 1;
+  }
+
+  // 1. The song.
+  std::ifstream in(path_from_utf8(song_arg), std::ios::binary);
+  if (!in) {
+    std::cerr << "cannot read " << song_arg << "\n";
+    return 1;
+  }
+  const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  lang::EvalOptions eval_opt;
+  eval_opt.file = song_arg;
+  const auto song = lang::compile(source, eval_opt);
+  for (const auto& d : song.diagnostics) {
+    std::cerr << song_arg << ":" << d.span.line << ":" << d.span.column << ": " << sev(d.severity) << ": " << d.message << " [" << d.code << "]\n";
+  }
+  if (song.has_errors()) {
+    std::cerr << "the song has errors; nothing was rendered\n";
+    return 1;
+  }
+  if (!song.completed) std::cerr << "warning: evaluation was cut short by a limit; the song may be incomplete\n";
+  if (song.project.tracks.empty()) {
+    std::cerr << "the song has no tracks\n";
+    return 1;
+  }
+
+  // 2. The voicebank.
+  const auto bank = lvce::voicebank::load_voicebank(path_from_utf8(bank_arg));
+  if (!bank) {
+    std::cerr << "cannot load the voicebank at " << bank_arg << "\n";
+    return 1;
+  }
+
+  // 3. Backend and cache.
+  const fs::path cache_dir = cache_arg.empty() ? fs::temp_directory_path() / "lvce-cache" : path_from_utf8(cache_arg);
+  render::RenderCache cache(render::CacheConfig{cache_dir});
+  if (clear_cache) cache.clear();
+  std::unique_ptr<render::Resampler> resampler;
+  std::string identity;
+  if (resampler_arg == "tone") {
+    resampler = std::make_unique<render::ToneResampler>(opt.mix.sample_rate);
+    identity = "tone/" + std::to_string(opt.mix.sample_rate);
+  } else {
+    render::ExternalToolConfig cfg;
+    cfg.executable = path_from_utf8(resampler_arg);
+    cfg.timeout = std::chrono::milliseconds(timeout_ms);
+    const fs::path stage = stage_arg.empty() ? cache_dir / "stage" : path_from_utf8(stage_arg);
+    if (!render::SampleStaging::is_ascii_path(stage)) {
+      std::cerr << "note: the staging folder " << utf8(stage)
+                << " is not ASCII-only, so samples with non-ASCII paths cannot be staged for resamplers that need it.\n"
+                   "      Pass --stage-dir with an ASCII path (for example C:\\lvce-stage) if rendering fails with an unreadable-input error.\n";
+    } else {
+      cfg.staging = std::make_shared<render::SampleStaging>(stage);
+    }
+    std::error_code ec;
+    if (!fs::exists(cfg.executable, ec)) {
+      std::cerr << "resampler not found: " << resampler_arg << "\n";
+      return 1;
+    }
+    identity = tool_identity(cfg.executable);
+    resampler = std::make_unique<render::ExternalResampler>(std::move(cfg));
+  }
+  opt.plan.resampler_id = resampler_id_arg.empty() ? identity : resampler_id_arg;
+  opt.exec.on_progress = [](const render::ExecProgress& p) {
+    std::fprintf(stderr, "\r  rendering %zu/%zu ", p.done, p.total);
+    std::fflush(stderr);
+  };
+
+  // 4. Render.
+  std::signal(SIGINT, on_interrupt);
+  const auto started = std::chrono::steady_clock::now();
+  auto result = render::render_project(song.project, *bank, *resampler, cache, opt, g_stop.get_token());
+  std::fprintf(stderr, "\r                          \r");
+  const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+  for (const auto& d : result.diagnostics) {
+    const char* s = d.severity == render::SongDiagnostic::Severity::Error ? "error" : d.severity == render::SongDiagnostic::Severity::Warning ? "warning" : "note";
+    std::cerr << s << ": " << d.message << " [" << d.stage << " " << d.code << (d.track.empty() ? "" : ", track " + d.track) << "]\n";
+  }
+  if (result.audio.frames() == 0) {
+    std::cerr << "nothing to write: no audio was produced\n";
+    return 2;
+  }
+  if (trim_pre_roll && result.pre_roll_s > 0) {
+    const auto skip = static_cast<std::size_t>(result.pre_roll_s * result.audio.sample_rate) * result.audio.channels;
+    if (skip < result.audio.samples.size()) result.audio.samples.erase(result.audio.samples.begin(), result.audio.samples.begin() + static_cast<std::ptrdiff_t>(skip));
+  }
+
+  // 5. Write.
+  if (const auto w = render::write_wav_file(path_from_utf8(out_arg), result.audio, wav_format); !w) {
+    std::cerr << "cannot write " << out_arg << ": " << w.error() << "\n";
+    return 1;
+  }
+  std::printf("wrote %s: %.2f s, %u Hz, %u channel%s, peak %.3f\n", out_arg.c_str(), result.audio.duration_s(), result.audio.sample_rate,
+              result.audio.channels, result.audio.channels == 1 ? "" : "s", result.peak);
+  std::printf("segments: %zu (%zu rendered, %zu cached, %zu failed, %zu cancelled) in %.1f s; time zero is %.3f s into the file%s\n",
+              result.segments, result.rendered, result.cached, result.failed, result.cancelled, seconds, trim_pre_roll ? 0.0 : result.pre_roll_s,
+              trim_pre_roll ? " (pre-roll trimmed)" : "");
+  return result.complete() ? 0 : 2;
+}
