@@ -863,7 +863,7 @@ track vocal {
   CHECK(r.complete());
   CHECK(r.segments == 5);
   CHECK(r.pre_roll_s > 0.1);  // "- さ" has a 112 ms preutterance
-  CHECK_THAT(r.audio.duration_s(), WithinAbs(0.6 * 6 + r.pre_roll_s, 0.15));  // 3 quarters + rest + 2 halves at 100 BPM
+  CHECK_THAT(r.audio.duration_s(), WithinAbs(0.6 * 8 + r.pre_roll_s, 0.05));  // 3 quarters + a rest + 2 halves = 8 quarters of 0.6 s at 100 BPM
   CHECK(r.peak > 0.3);
   for (const auto& d : r.diagnostics) CHECK(d.severity != SongDiagnostic::Severity::Error);
 }
