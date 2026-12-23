@@ -37,6 +37,8 @@ std::string file_stamp(const std::filesystem::path& p) {
   return std::to_string(size) + ":" + std::to_string(ticks);
 }
 
+constexpr std::size_t kMaxPitchPoints = 8000;  // keeps the command line far below the 32 KB process limit
+
 struct Candidate {
   const phonemizer::PhonemeEvent* event = nullptr;
   const voicebank::ResolvedEntry* entry = nullptr;
@@ -152,6 +154,20 @@ RenderPlan plan_render(const core::TempoMap& tempo, std::span<const phonemizer::
     r.volume = 100.0;
     r.modulation = 0.0;
     r.tempo_bpm = tempo.bpm_at(e.start);
+    // A flat pitch curve that spans the requested length. Resamplers need one: straycat-rs builds an
+    // interpolator from it and PANICS on an empty curve (verified on a real run), so an empty pitch
+    // string is not "no bend". UTAU samples the curve 96 times per quarter note, i.e.
+    // tempo * 96 / 60 points per second; two extra points keep the end covered.
+    {
+      const double seconds = request_ms / 1000.0;
+      const double wanted = std::ceil(seconds * r.tempo_bpm * 96.0 / 60.0) + 2.0;
+      const std::size_t points = static_cast<std::size_t>(std::min(wanted, static_cast<double>(kMaxPitchPoints)));
+      if (wanted > static_cast<double>(kMaxPitchPoints)) {
+        diag(PlanDiagnostic::Severity::Note, "render.pitch-curve-capped",
+             "'" + e.alias + "' is so long that its pitch curve was capped at " + std::to_string(kMaxPitchPoints) + " points", e);
+      }
+      r.pitch_bend_cents.assign(points, 0);
+    }
 
     // Everything that changes the audio the resampler returns, and nothing that only changes where
     // it is placed (onset, preutterance, overlap): moving a note must not invalidate its render.
@@ -165,7 +181,11 @@ RenderPlan plan_render(const core::TempoMap& tempo, std::span<const phonemizer::
     k += "length=" + num(r.length_ms) + "\ntempo=" + num(r.tempo_bpm) + "\n";
     k += "velocity=" + num(r.velocity) + "\nvolume=" + num(r.volume) + "\nmodulation=" + num(r.modulation) + "\n";
     k += "flags=" + r.flags + "\nbend=";
-    for (const int b : r.pitch_bend_cents) k += std::to_string(b) + ",";
+    if (std::all_of(r.pitch_bend_cents.begin(), r.pitch_bend_cents.end(), [](int b) { return b == 0; })) {
+      k += "flat/" + std::to_string(r.pitch_bend_cents.size());  // compact: a flat curve is just its length
+    } else {
+      for (const int b : r.pitch_bend_cents) k += std::to_string(b) + ",";
+    }
     k += "\n";
     seg.key.hash = fnv1a(k);
     seg.key.canonical = std::move(k);

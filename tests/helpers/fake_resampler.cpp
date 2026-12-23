@@ -26,6 +26,13 @@ int main(int argc, char** argv) {
   const double length_ms = std::atof(argv[7]);
   const double volume = std::atof(argv[10]);
 
+  // Like straycat-rs, which panics on an empty pitch curve (verified on a real run): with
+  // LVCE_FAKE_REQUIRE_PITCH set, fewer than two pitch points is a crash-style failure.
+  if (std::getenv("LVCE_FAKE_REQUIRE_PITCH") != nullptr && std::string(argv[13]).size() < 4) {
+    std::cerr << "thread 'main' panicked at src\\interpolator\\interp.rs:30:50:\ncapacity overflow\n";
+    return 101;
+  }
+
   {
     std::ofstream log(out.string() + ".args.txt", std::ios::binary | std::ios::trunc);
     for (int i = 1; i < argc; ++i) log << argv[i] << '\n';
