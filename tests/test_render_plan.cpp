@@ -127,6 +127,38 @@ TEST_CASE("plan: one isolated phoneme", "[render][plan]") {
   CHECK(r.flags.empty());
 }
 
+TEST_CASE("plan: every request carries a flat pitch curve covering its length", "[render][plan]") {
+  TempDir d;
+  const auto bank = make_bank(d, {{"あ", 0, 50, 0, 80, 30}});
+  // 120 BPM: 192 points per second. The request is 600 ms, so at least ceil(0.6 * 192) + 2 = 118.
+  const auto plan = plan_render(tempo120(), std::vector{ev(bank, "あ", 960, 480)}, bank, opts());
+  REQUIRE(plan.segments.size() == 1);
+  const auto& r = plan.segments[0].request;
+  CHECK(r.pitch_bend_cents.size() == 118);
+  for (const int c : r.pitch_bend_cents) CHECK(c == 0);
+  // and it survives encoding into the command line as a real, non-empty pitch string
+  ResamplerRequest req = r;
+  req.output_wav = "o.wav";
+  const auto args = resampler_args(req);
+  REQUIRE(args.has_value());
+  CHECK(args->back().size() == 118 * 2);
+  CHECK(args->back().find_first_not_of('A') == std::string::npos);  // zero cents encodes as "AA"
+  CHECK(plan.segments[0].key.canonical.find("bend=flat/118") != std::string::npos);
+
+  SECTION("a slower tempo needs fewer points per second, a longer note more points") {
+    const auto slow = *core::TempoMap::create({{core::Ticks{0}, 60.0}});
+    const auto p1 = plan_render(slow, std::vector{ev(bank, "あ", 0, 480)}, bank, opts());
+    CHECK(p1.segments.at(0).request.pitch_bend_cents.size() == static_cast<std::size_t>(std::ceil(1.1 * 96.0 / 1.0)) + 2);  // 1.1 s at 60 BPM
+    const auto p2 = plan_render(tempo120(), std::vector{ev(bank, "あ", 0, 1920)}, bank, opts());
+    CHECK(p2.segments.at(0).request.pitch_bend_cents.size() > 300);
+  }
+  SECTION("a very long note is capped, with a note") {
+    const auto p = plan_render(tempo120(), std::vector{ev(bank, "あ", 0, 480 * 400)}, bank, opts());  // 200 s
+    CHECK(p.segments.at(0).request.pitch_bend_cents.size() == 8000);
+    CHECK(codes(p) == std::vector<std::string>{"render.pitch-curve-capped"});
+  }
+}
+
 TEST_CASE("plan: the first note needs pre-roll", "[render][plan]") {
   TempDir d;
   const auto bank = make_bank(d, {{"あ", 0, 50, 0, 80, 30}});

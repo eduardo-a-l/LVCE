@@ -39,6 +39,13 @@ one starts, and short default fades (5 ms in, 10 ms out) are used. A negative **
 treated as 0 (note diagnostic). A phoneme shorter than the next one's preutterance is kept audible
 for a minimum of 10 ms (`render.masked-by-next`).
 
+## Pitch curve
+
+Every request carries a flat (0-cent) pitch curve spanning the requested length at UTAU's 96 points
+per quarter note (`tempo * 96 / 60` points per second, plus two), capped at 8000 points. An empty curve
+is NOT "no bend": straycat-rs panics on it (see RENDER_BACKENDS.md). A flat curve is keyed as
+`flat/N` in the cache key.
+
 ## Cache key
 
 `RenderKey::canonical` lists: format version, resampler identity/version, sample rate, sample file

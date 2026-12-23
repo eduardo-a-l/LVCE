@@ -68,8 +68,10 @@ believed to write split `.whd` / `.dat` files rather than a finished WAV, which
 **Still not verified:**
 
 - Wavtools (above).
-- Resampler flags, a real pitch bend, and a negative cutoff (cutoff measured from the end of the
-  sample).
+- Resampler flags, a real pitch bend, and a NEGATIVE cutoff. (Cutoff convention, as implemented by
+  straycat-rs and the UTAU documentation: a POSITIVE cutoff cuts that many ms off the END of the
+  sample, a NEGATIVE one is the length of the used region measured from the offset. Most banks, such
+  as Kasane Teto, use positive values. An earlier version of this note had it backwards.)
 - Any other resampler.
 
 ## Known limitations / open items
@@ -132,3 +134,14 @@ short clips instead of guessing. It is a sanity check, not a production pitch tr
 
 `run_process` resolves a relative executable path against the *caller's* directory on POSIX (the
 child may chdir before exec, which made `./tool` fail). Covered by a regression test.
+
+## A real-run finding: the pitch curve is mandatory
+
+The first run of `lvce_render` against straycat-rs (on the project owner's Windows machine) crashed
+every segment with `panicked at src\interpolator\interp.rs:30:50: capacity overflow`. The source
+(UtaUtaUtau/straycat-rs, `src/interpolator/interp.rs`) shows `let n = curve.len() - 1;` followed by
+`Vec::with_capacity(n)`: an EMPTY pitch curve underflows. The planner had left the pitch string empty
+("no bend"), while the earlier probe sent `AAAA`. A resampler must always receive a curve; the planner
+now sends a flat one (0 cents) with `tempo * 96 / 60` points per second over the requested length
+(plus two), capped at 8000 points. Neither the tone backend nor the fake resampler cared, which is why
+no test caught it; the fake resampler now fails like straycat-rs when `LVCE_FAKE_REQUIRE_PITCH` is set.
