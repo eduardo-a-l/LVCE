@@ -3,6 +3,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <chrono>
+#include <cstdlib>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -183,6 +184,12 @@ TEST_CASE("lvce_render reports problems clearly", "[tool][render-tool]") {
 
 #ifdef LVCE_FAKE_RESAMPLER_PATH
 TEST_CASE("lvce_render drives an external resampler process", "[tool][render-tool]") {
+  // Make the fake fail the way straycat-rs does on an empty pitch curve (a real-run regression).
+#ifdef _WIN32
+  _putenv_s("LVCE_FAKE_REQUIRE_PITCH", "1");
+#else
+  setenv("LVCE_FAKE_REQUIRE_PITCH", "1", 1);
+#endif
   TempDir d;
   make_bank(d.path / "bank");
   write(d.path / "song.lvce", kSong);
