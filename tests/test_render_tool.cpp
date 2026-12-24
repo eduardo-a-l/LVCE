@@ -201,4 +201,17 @@ TEST_CASE("lvce_render drives an external resampler process", "[tool][render-too
 }
 #endif
 
+TEST_CASE("lvce_render says why a song cannot be read, and rejects --loop without --play", "[tool][render-tool]") {
+  TempDir d;
+  make_bank(d.path / "bank");
+  const auto missing = run({utf8(d.path / "nope.lvce"), "--bank", utf8(d.path / "bank"), "--play"});
+  CHECK(missing.exit_code == 1);
+  CHECK(missing.stderr_text.find("there is no file at") != std::string::npos);
+  const auto folder = run({utf8(d.path / "bank"), "--bank", utf8(d.path / "bank"), "--play"});
+  CHECK(folder.stderr_text.find("is a folder") != std::string::npos);
+  const auto loop = run({"x.lvce", "--bank", "b", "--out", "o.wav", "--loop"});
+  CHECK(loop.exit_code == 1);
+  CHECK(loop.stderr_text.find("usage:") != std::string::npos);
+}
+
 #endif  // LVCE_RENDER_TOOL_PATH

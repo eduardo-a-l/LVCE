@@ -15,7 +15,7 @@ endif()
 
 add_executable(lvce_render_cli render/main.cpp)
 set_target_properties(lvce_render_cli PROPERTIES OUTPUT_NAME lvce_render)
-target_link_libraries(lvce_render_cli PRIVATE lvce::render lvce::lang lvce::voicebank lvce::core lvce_options)
+target_link_libraries(lvce_render_cli PRIVATE lvce::audio lvce::render lvce::lang lvce::voicebank lvce::core lvce_options)
 if(WIN32)
   target_link_libraries(lvce_render_cli PRIVATE shell32)
 endif()
