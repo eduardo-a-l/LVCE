@@ -239,6 +239,7 @@ class Evaluator {
   std::vector<std::string> name_prefix_;
   std::vector<std::uint32_t> path_;
   std::optional<core::Vibrato> vibrato_;
+  core::Expression expression_;
   std::vector<std::string> generators_;
 
   // -- errors and limits ----------------------------------------------------------------------
@@ -530,12 +531,40 @@ class Evaluator {
     if (!step(s.span)) return Flow::Halt;
     // @vibrato holds for everything the statement produces, including calls it makes.
     const auto outer_vibrato = vibrato_;
+    const auto outer_expression = expression_;
     for (const auto& a : s.annotations) {
       if (a.name == "vibrato" && !apply_vibrato(a)) return Flow::Halt;
+      if ((a.name == "volume" || a.name == "velocity" || a.name == "flags") && !apply_expression(a)) return Flow::Halt;
     }
     const Flow f = std::visit([&](const auto& n) { return exec_node(s, n); }, s.node);
     vibrato_ = outer_vibrato;
+    expression_ = outer_expression;
     return halted_ ? Flow::Halt : f;
+  }
+
+  bool apply_expression(const Annotation& a) {
+    if (a.args.size() != 1) return true;  // sema reports this
+    const Value value = eval(*a.args[0]);
+    if (halted_) return false;
+    if (a.name == "flags") {
+      const auto* text = std::get_if<std::string>(&value.v);
+      const bool ok = text && text->size() <= 64 &&
+                      std::all_of(text->begin(), text->end(), [](unsigned char c) { return c > 32 && c < 127 && c != '"'; });
+      if (!ok) {
+        fail("eval.invalid-flags", "@flags needs at most 64 printable ASCII characters without spaces or quotes", a.span);
+        return false;
+      }
+      expression_.flags = *text;
+      return true;
+    }
+    const auto c = to_const(value);
+    const auto number = c ? detail::as_double(*c) : std::nullopt;
+    if (!number || !(*number >= 0 && *number <= 200)) {
+      fail("eval.invalid-expression", "@" + a.name + " needs a number from 0 to 200", a.span);
+      return false;
+    }
+    (a.name == "volume" ? expression_.volume : expression_.velocity) = *number;
+    return true;
   }
 
   bool apply_vibrato(const Annotation& a) {
@@ -841,6 +870,7 @@ class Evaluator {
     note.midi_note = static_cast<int>(midi);
     if (const auto* l = std::get_if<std::string>(&lyric.v)) note.lyric = *l;
     note.vibrato = vibrato_;
+    note.expression = expression_;
     part_->part.notes.push_back(std::move(note));
     return advance(ticks->value, n.duration->span) ? Flow::Next : Flow::Halt;
   }

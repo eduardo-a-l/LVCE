@@ -136,6 +136,11 @@ RenderPlan plan_render(const core::TempoMap& tempo, std::span<const phonemizer::
     // kept: it means "do not crossfade, leave a gap of that size before this phoneme", and the
     // audible-length formula below then ends the previous phoneme that much before this one starts.
     c.overlap_ms = entry.oto.overlap;
+    // UTAU consonant velocity: the resampler stretches the consonant by 2^((100 - v) / 100), so the
+    // points measured inside it move by the same factor.
+    const double stretch = std::exp2((100.0 - e.expression.velocity.value_or(100.0)) / 100.0);
+    c.pre_ms *= stretch;
+    c.overlap_ms *= stretch;
     cands[i] = c;
   }
 
@@ -207,13 +212,13 @@ RenderPlan plan_render(const core::TempoMap& tempo, std::span<const phonemizer::
     ResamplerRequest& r = seg.request;
     r.input_wav = c.entry->sample_path;
     r.midi_note = e.midi_note;
-    r.velocity = 100.0;
-    r.flags = options.flags;
+    r.velocity = e.expression.velocity.value_or(100.0);
+    r.flags = e.expression.flags.value_or(options.flags);
     r.offset_ms = c.entry->oto.offset;
     r.length_ms = request_ms;
     r.consonant_ms = c.entry->oto.consonant;
     r.cutoff_ms = c.entry->oto.cutoff;
-    r.volume = 100.0;
+    r.volume = e.expression.volume.value_or(100.0);
     r.modulation = 0.0;
     r.tempo_bpm = tempo.bpm_at(e.start);
     // The pitch curve, in cents relative to this note, spanning the requested length. Resamplers need one: straycat-rs builds an
