@@ -61,6 +61,12 @@ the rhythm and the crossfades. **It is not a voice.**
 `--play` plays the result on the default output (PortAudio, else RtAudio); `--out` is then optional.
 `--loop` repeats it until Ctrl+C. Rendering finishes before playback starts.
 
+`--watch` (implies `--play`) checks the song file about five times a second. After a save it compiles
+and renders while the old audio keeps playing, then fades over to the new one at the same musical
+time. Only changed segments are rendered; the rest come from the cache. A version that does not
+compile, or has a segment that fails to render, is reported and not played. The voicebank is not
+reloaded. Saves made while rendering are picked up afterwards.
+
 `lvce::audio::Player` does the playback: play, pause, stop, seek, loop and replacing the buffer while
 playing. `process()` runs on the audio thread and never blocks, allocates or frees; a replaced buffer
 is released by the control thread once no callback can still be reading it. Play, pause and seek are

@@ -16,6 +16,8 @@
 //   --clear-cache          empty the cache first
 //   --play                 play the result (--out is then optional); Ctrl+C stops
 //   --loop                 with --play, repeat until Ctrl+C
+//   --watch                play, and re-render and swap in the song each time it is saved (implies
+//                          --play); a version with errors is reported and the last good one stays
 //
 // Exit codes: 0 ok, 1 bad usage / compile error / cannot load, 2 rendered but incomplete
 // (some segment failed or the run was interrupted).
@@ -41,6 +43,7 @@
 #include <shellapi.h>
 #endif
 
+#include <lvce/audio/live.hpp>
 #include <lvce/audio/player.hpp>
 #include <lvce/lang/compile.hpp>
 #include <lvce/render/audio_io.hpp>
@@ -50,6 +53,9 @@
 #include <lvce/render/sample_staging.hpp>
 #include <lvce/render/tone_resampler.hpp>
 #include <lvce/voicebank/loader.hpp>
+
+#include <functional>
+#include <optional>
 
 namespace fs = std::filesystem;
 namespace render = lvce::render;
@@ -89,7 +95,7 @@ std::stop_source g_stop;
 extern "C" void on_interrupt(int) { g_stop.request_stop(); }  // request_stop is async-signal-safe in practice
 
 void usage() {
-  std::cerr << "usage: lvce_render SONG.lvce --bank FOLDER (--out OUT.wav | --play [--loop]) [--resampler PATH|tone] [--cache FOLDER]\n"
+  std::cerr << "usage: lvce_render SONG.lvce --bank FOLDER (--out OUT.wav | --play | --watch) [--loop] [--resampler PATH|tone] [--cache FOLDER]\n"
                "       [--stage-dir FOLDER] [--phonemizer ja-cv] [--track NAME]... [--jobs N] [--timeout MS]\n"
                "       [--sample-rate HZ] [--channels 1|2] [--gain-db DB] [--format 16|24|32f] [--flags TEXT]\n"
                "       [--resampler-id TEXT] [--trim-pre-roll] [--clear-cache]\n";
@@ -121,20 +127,49 @@ std::unique_ptr<lvce::audio::AudioDevice> open_output(lvce::audio::Player& playe
   return nullptr;
 }
 
-// Plays until the end (or forever with `loop`), or until Ctrl+C.
-bool play(const render::AudioBuffer& audio, bool loop) {
-  using namespace std::chrono_literals;
+// What --watch needs to turn a saved file into new audio.
+struct Version {
+  std::shared_ptr<const lvce::audio::Clip> clip;
+  std::uint64_t zero = 0;  // frame of musical time zero
+};
+using Rebuild = std::function<std::optional<Version>(const std::string& source)>;
+
+Version make_version(const render::AudioBuffer& audio, double pre_roll_s) {
   auto clip = std::make_shared<lvce::audio::Clip>();
   clip->channels = audio.channels;
   clip->samples.assign(audio.samples.begin(), audio.samples.end());
+  return {std::move(clip), static_cast<std::uint64_t>(std::max(0.0, pre_roll_s) * audio.sample_rate + 0.5)};
+}
+
+// Plays until the end (or forever with `loop` or a watcher), or until Ctrl+C.
+bool play(Version current, std::uint32_t sample_rate, bool loop, lvce::audio::SourceWatcher* watcher, const Rebuild& rebuild) {
+  using namespace std::chrono_literals;
   lvce::audio::Player player;
-  if (loop) player.set_loop(0, clip->frames());
-  player.set_clip(std::move(clip));
-  const auto device = open_output(player, audio.sample_rate);  // declared after, so closed before, the player
+  if (loop) player.set_loop(0, current.clip->frames());
+  player.set_clip(current.clip);
+  const auto device = open_output(player, sample_rate);  // declared after, so closed before, the player
   if (!device) return false;
-  std::cerr << "playing" << (loop ? " in a loop" : "") << " (Ctrl+C stops)\n";
+  std::cerr << "playing" << (loop ? " in a loop" : "") << (watcher ? ", watching the song for changes" : "") << " (Ctrl+C stops)\n";
   player.play();
-  while (!player.finished() && !g_stop.stop_requested()) std::this_thread::sleep_for(20ms);
+  auto next_poll = std::chrono::steady_clock::now();
+  while ((watcher || !player.finished()) && !g_stop.stop_requested()) {
+    std::this_thread::sleep_for(20ms);
+    player.collect();
+    if (!watcher || std::chrono::steady_clock::now() < next_poll) continue;
+    next_poll = std::chrono::steady_clock::now() + 200ms;
+    const auto source = watcher->poll();
+    if (!source) continue;
+    std::cerr << "change saved, rendering...\n";
+    auto next = rebuild(*source);
+    if (g_stop.stop_requested()) break;
+    if (!next) {
+      std::cerr << "still playing the last good version\n";
+      continue;
+    }
+    lvce::audio::swap_clip(player, next->clip, {current.zero, next->zero, loop}, [] { std::this_thread::sleep_for(2ms); });
+    current = std::move(*next);
+    std::cerr << "now playing the new version\n";
+  }
   player.pause();  // fades out after Ctrl+C
   const double latency_ms = device->reported_output_latency_ms().value_or(100.0);
   std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<long long>(latency_ms) + 100));
@@ -173,7 +208,7 @@ int main(int argc, char** argv) {
   opt.plan.sample_rate = 44100;
   long long timeout_ms = 30000;
   std::string format = "16";
-  bool trim_pre_roll = false, clear_cache = false, want_play = false, loop = false;
+  bool trim_pre_roll = false, clear_cache = false, want_play = false, loop = false, watch = false;
 
   for (std::size_t i = 1; i < args.size(); ++i) {
     const std::string& a = args[i];
@@ -198,6 +233,7 @@ int main(int argc, char** argv) {
     else if (a == "--clear-cache") clear_cache = true;
     else if (a == "--play") want_play = true;
     else if (a == "--loop") loop = true;
+    else if (a == "--watch") watch = want_play = true;
     else if (!a.empty() && a[0] != '-' && song_arg.empty()) song_arg = a;
     else {
       std::cerr << "unknown or incomplete option: " << a << "\n";
@@ -226,21 +262,27 @@ int main(int argc, char** argv) {
     return 1;
   }
   const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  lang::EvalOptions eval_opt;
-  eval_opt.file = song_arg;
-  const auto song = lang::compile(source, eval_opt);
-  for (const auto& d : song.diagnostics) {
-    std::cerr << song_arg << ":" << d.span.line << ":" << d.span.column << ": " << sev(d.severity) << ": " << d.message << " [" << d.code << "]\n";
-  }
-  if (song.has_errors()) {
-    std::cerr << "the song has errors; nothing was rendered\n";
-    return 1;
-  }
-  if (!song.completed) std::cerr << "warning: evaluation was cut short by a limit; the song may be incomplete\n";
-  if (song.project.tracks.empty()) {
-    std::cerr << "the song has no tracks\n";
-    return 1;
-  }
+  // Returns nothing, after printing why, if the song cannot be rendered.
+  const auto compile = [&](const std::string& text) -> std::optional<lvce::core::Project> {
+    lang::EvalOptions eval_opt;
+    eval_opt.file = song_arg;
+    auto song = lang::compile(text, eval_opt);
+    for (const auto& d : song.diagnostics) {
+      std::cerr << song_arg << ":" << d.span.line << ":" << d.span.column << ": " << sev(d.severity) << ": " << d.message << " [" << d.code << "]\n";
+    }
+    if (song.has_errors()) {
+      std::cerr << "the song has errors; nothing was rendered\n";
+      return std::nullopt;
+    }
+    if (!song.completed) std::cerr << "warning: evaluation was cut short by a limit; the song may be incomplete\n";
+    if (song.project.tracks.empty()) {
+      std::cerr << "the song has no tracks\n";
+      return std::nullopt;
+    }
+    return std::move(song.project);
+  };
+  auto project = compile(source);
+  if (!project) return 1;
 
   // 2. The voicebank.
   const auto bank = lvce::voicebank::load_voicebank(path_from_utf8(bank_arg));
@@ -286,21 +328,25 @@ int main(int argc, char** argv) {
 
   // 4. Render.
   std::signal(SIGINT, on_interrupt);
+  const auto render_song = [&](const lvce::core::Project& p) {
+    auto result = render::render_project(p, *bank, *resampler, cache, opt, g_stop.get_token());
+    std::fprintf(stderr, "\r                          \r");
+    for (const auto& d : result.diagnostics) {
+      const char* s = d.severity == render::SongDiagnostic::Severity::Error ? "error" : d.severity == render::SongDiagnostic::Severity::Warning ? "warning" : "note";
+      std::cerr << s << ": " << d.message << " [" << d.stage << " " << d.code << (d.track.empty() ? "" : ", track " + d.track) << "]\n";
+    }
+    if (trim_pre_roll && result.pre_roll_s > 0) {
+      const auto skip = static_cast<std::size_t>(result.pre_roll_s * result.audio.sample_rate) * result.audio.channels;
+      if (skip < result.audio.samples.size()) result.audio.samples.erase(result.audio.samples.begin(), result.audio.samples.begin() + static_cast<std::ptrdiff_t>(skip));
+    }
+    return result;
+  };
   const auto started = std::chrono::steady_clock::now();
-  auto result = render::render_project(song.project, *bank, *resampler, cache, opt, g_stop.get_token());
-  std::fprintf(stderr, "\r                          \r");
+  auto result = render_song(*project);
   const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-  for (const auto& d : result.diagnostics) {
-    const char* s = d.severity == render::SongDiagnostic::Severity::Error ? "error" : d.severity == render::SongDiagnostic::Severity::Warning ? "warning" : "note";
-    std::cerr << s << ": " << d.message << " [" << d.stage << " " << d.code << (d.track.empty() ? "" : ", track " + d.track) << "]\n";
-  }
   if (result.audio.frames() == 0) {
     std::cerr << "nothing to write: no audio was produced\n";
     return 2;
-  }
-  if (trim_pre_roll && result.pre_roll_s > 0) {
-    const auto skip = static_cast<std::size_t>(result.pre_roll_s * result.audio.sample_rate) * result.audio.channels;
-    if (skip < result.audio.samples.size()) result.audio.samples.erase(result.audio.samples.begin(), result.audio.samples.begin() + static_cast<std::ptrdiff_t>(skip));
   }
 
   // 5. Write.
@@ -316,6 +362,27 @@ int main(int argc, char** argv) {
               result.segments, result.rendered, result.cached, result.failed, result.cancelled, seconds, trim_pre_roll ? 0.0 : result.pre_roll_s,
               trim_pre_roll ? " (pre-roll trimmed)" : "");
   std::fflush(stdout);
-  if (want_play && !g_stop.stop_requested() && !play(result.audio, loop)) return 1;
+  if (want_play && !g_stop.stop_requested()) {
+    const Rebuild rebuild = [&](const std::string& text) -> std::optional<Version> {
+      const auto p = compile(text);
+      if (!p) return std::nullopt;
+      const auto next = render_song(*p);
+      // A version with failed segments would have holes: keep the last good one instead.
+      if (next.audio.frames() == 0 || !next.complete()) return std::nullopt;
+      if (!out_arg.empty()) {
+        if (const auto w = render::write_wav_file(path_from_utf8(out_arg), next.audio, wav_format); !w) {
+          std::cerr << "cannot write " << out_arg << ": " << w.error() << "\n";
+        }
+      }
+      std::fprintf(stderr, "segments: %zu (%zu rendered, %zu cached)\n", next.segments, next.rendered, next.cached);
+      return make_version(next.audio, trim_pre_roll ? 0.0 : next.pre_roll_s);
+    };
+    std::optional<lvce::audio::SourceWatcher> watcher;
+    if (watch) watcher.emplace(path_from_utf8(song_arg), source);
+    if (!play(make_version(result.audio, trim_pre_roll ? 0.0 : result.pre_roll_s), result.audio.sample_rate, loop,
+              watcher ? &*watcher : nullptr, rebuild)) {
+      return 1;
+    }
+  }
   return result.complete() ? 0 : 2;
 }

@@ -103,6 +103,7 @@ void Player::process(float* out, std::uint32_t frames, std::uint32_t channels) n
   }
 
   position_.store(pos);
+  silent_.store(gain_ <= 0.0f);
   const bool looping = loop_end > loop_start && pos <= loop_end;
   ended_.store(length > 0 && pos >= length && !looping);
   sequence_.fetch_add(1);

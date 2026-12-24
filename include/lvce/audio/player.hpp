@@ -45,6 +45,8 @@ class Player {
   [[nodiscard]] bool playing() const noexcept;
   [[nodiscard]] bool finished() const noexcept;  // reached the end of the buffer
   [[nodiscard]] std::uint64_t position() const noexcept;
+  // True once the audio thread has faded to silence (or has not produced anything yet).
+  [[nodiscard]] bool silent() const noexcept { return silent_.load(); }
   // Releases replaced buffers that are no longer in use; returns how many are still held.
   std::size_t collect();
 
@@ -66,6 +68,7 @@ class Player {
   std::atomic<std::uint64_t> sequence_{0};  // odd while process() is running
   std::atomic<bool> want_play_{false};
   std::atomic<bool> ended_{false};
+  std::atomic<bool> silent_{true};
   std::atomic<std::uint64_t> seek_{kNoSeek};
   std::atomic<std::uint64_t> loop_{0};  // start << 32 | end; 0 = off
   std::atomic<std::uint64_t> position_{0};
