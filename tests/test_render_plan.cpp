@@ -530,3 +530,24 @@ TEST_CASE("plan: a glide wider than the pitch format is limited and reported", "
   const auto c = codes(plan);
   CHECK(std::find(c.begin(), c.end(), "render.pitch-bend-clamped") != c.end());
 }
+
+TEST_CASE("plan: vibrato starts after its delay and stays within its depth", "[render][plan][vibrato]") {
+  TempDir d;
+  const auto bank = make_bank(d, {{"あ", 10, 50, -20, 80, 30}});
+  auto e = ev(bank, "あ", 0, 1920, 60);  // 2 s
+  e.vibrato = core::Vibrato{40, 5, 0.5};
+  const auto plan = plan_render(tempo120(), std::vector{e}, bank, opts());
+  const auto& s = plan.segments[0];
+  int highest = 0, lowest = 0;
+  for (std::size_t i = 0; i < s.request.pitch_bend_cents.size(); ++i) {
+    const double t = s.start_s + static_cast<double>(i) / 192.0;
+    const int c = s.request.pitch_bend_cents[i];
+    if (t < 0.5 || t >= 2.0) CHECK(c == 0);
+    highest = std::max(highest, c);
+    lowest = std::min(lowest, c);
+  }
+  CHECK(highest >= 38);
+  CHECK(highest <= 40);
+  CHECK(lowest <= -38);
+  CHECK(lowest >= -40);
+}

@@ -40,6 +40,7 @@ ProjectDocument sample() {
   authored.duration = Ticks{240};
   authored.midi_note = 62;
   authored.lyric = "la";
+  authored.vibrato = lvce::core::Vibrato{12.5, 6.0, 0.1};
 
   Note baked;
   baked.identity = EventIdentity::manual(1);
@@ -136,6 +137,8 @@ TEST_CASE("project io: a full document round-trips exactly", "[projectio]") {
   CHECK(notes[0].provenance.generator == "for i in 0..4");
   CHECK(notes[0].lyric == "\xEF\xBD\x98\xE3\x81\x8B");
   CHECK(notes[0].phonetic_hint == "x ka");
+  CHECK_FALSE(notes[0].vibrato);
+  CHECK(notes[1].vibrato == lvce::core::Vibrato{12.5, 6.0, 0.1});
   CHECK(notes[1].identity == *EventIdentity::named("intro"));
   CHECK(notes[2].provenance.origin == Origin::Materialized);
   CHECK(notes[2].provenance.materialized_from == notes[0].identity);

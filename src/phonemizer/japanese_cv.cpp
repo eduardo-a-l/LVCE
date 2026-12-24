@@ -143,6 +143,7 @@ class Run {
     e.symbol = symbol;
     e.alias = r.alias;
     e.midi_note = n.midi_note;
+    e.vibrato = n.vibrato;
     if (!r.alias.empty()) e.entry = r.entry;
     e.start = core::Ticks{n.start.value + share * static_cast<std::int64_t>(index)};
     e.duration = index + 1 == count ? core::Ticks{n.start.value + n.duration.value - e.start.value} : core::Ticks{share};

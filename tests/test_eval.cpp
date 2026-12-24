@@ -532,3 +532,42 @@ TEST_CASE("eval: arbitrary programs never crash or hang", "[lang][eval]") {
     }
   }
 }
+
+TEST_CASE("eval: @vibrato is inherited, overridden and switched off", "[lang][eval][vibrato]") {
+  const auto r = lvce::lang::compile(R"(
+    pattern p() { note C4 1/4 "a"; }
+    track t {
+      @vibrato(50, 6) part a {
+        note C4 1/4 "a";
+        @vibrato(0) note C4 1/4 "a";
+        @vibrato for i in 0..1 { p(); }
+        note C4 1/4 "a";
+      }
+      part b { note C4 1/4 "a"; @vibrato(10 + 10, 5, 0) p(); note C4 1/4 "a"; }
+    }
+  )");
+  REQUIRE_FALSE(r.has_errors());
+  const auto& a = r.project.tracks[0].parts[0].notes;
+  const auto& b = r.project.tracks[0].parts[1].notes;
+  REQUIRE(a.size() == 4);
+  REQUIRE(b.size() == 3);
+  CHECK(a[0].vibrato == lvce::core::Vibrato{50, 6, 0.25});
+  CHECK_FALSE(a[1].vibrato);
+  CHECK(a[2].vibrato == lvce::core::Vibrato{});
+  CHECK(a[3].vibrato == lvce::core::Vibrato{50, 6, 0.25});
+  CHECK_FALSE(b[0].vibrato);
+  CHECK(b[1].vibrato == lvce::core::Vibrato{20, 5, 0});
+  CHECK_FALSE(b[2].vibrato);
+}
+
+TEST_CASE("eval: invalid @vibrato is rejected", "[lang][eval][vibrato]") {
+  const auto bad = [](const char* head) {
+    return lvce::lang::compile(std::string("track t { part p { ") + head + " note C4 1/4; } }").has_errors();
+  };
+  CHECK(bad("@vibrato(500)"));
+  CHECK(bad("@vibrato(30, 0)"));
+  CHECK(bad("@vibrato(\"x\")"));
+  CHECK(bad("@vibrato(1, 2, 3, 4)"));
+  CHECK(bad("@vibrato @vibrato"));
+  CHECK_FALSE(bad("@vibrato"));
+}

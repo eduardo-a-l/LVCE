@@ -151,7 +151,13 @@ error. `meter` is read literally as `numerator/denominator` with integer literal
 1..64, denominator a power of two up to 64), because `4/4` and `2/2` fold to the same ratio but
 are different meters. Values that depend on variables are checked later, during evaluation.
 
-**Annotations:** only `@id("name")` is known (others warn). It must have one non-empty string
+**Vibrato:** `@vibrato` or `@vibrato(depth_cents, rate_hz, delay_s)` (defaults 35, 5.5, 0.25;
+later arguments may be left out) goes before a note, call, loop or track/part/section and applies to
+every note it produces; the innermost one wins and `@vibrato(0)` switches it off. It starts after the
+delay (at most half the note), fades in and out, and ends before a glide into the next note. Values
+may be expressions. Limits: depth 0..200 cents, rate 0.1..20 Hz, delay 0..10 s.
+
+**Annotations:** `@id("name")` and `@vibrato` are known (others warn). `@id` must have one non-empty string
 that does not start with `~` (reserved for manual events, spec 5.2) and must be unique in the
 program; it applies to notes, rests, calls, loops and containers. Inside a loop or pattern the
 same statement runs several times; the events stay distinct because evaluation combines the name
