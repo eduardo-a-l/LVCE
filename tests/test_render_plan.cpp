@@ -484,3 +484,49 @@ track vocal {
   CHECK(plan.segments[1].follows_previous);   // さ く are legato
   CHECK(plan.segments[3].follows_previous == false);  // after the rest
 }
+
+TEST_CASE("plan: touching notes glide, and both segments read the same pitch line", "[render][plan]") {
+  TempDir d;
+  const auto bank = make_bank(d, {{"あ", 10, 50, -20, 80, 30}});
+  // C4 from 1.0 s to 1.5 s, then G4; 120 BPM is 192 pitch points per second.
+  const auto plan = plan_render(tempo120(), std::vector{ev(bank, "あ", 960, 480, 60), ev(bank, "あ", 1440, 480, 67)}, bank, opts());
+  REQUIRE(plan.segments.size() == 2);
+  const auto at = [&](std::size_t seg, double t) {
+    const auto& s = plan.segments[seg];
+    const auto i = static_cast<std::size_t>(std::llround((t - s.start_s) * 192.0));
+    REQUIRE(i < s.request.pitch_bend_cents.size());
+    return s.request.pitch_bend_cents[i];
+  };
+  CHECK(at(0, 1.2) == 0);
+  CHECK(at(1, 1.42) == -700);  // in its preutterance the second note still sounds the first pitch
+  CHECK(at(1, 1.7) == 0);
+  CHECK(std::abs(at(1, 1.5) + 350) < 40);  // halfway, to within half a point
+  CHECK(at(0, 1.47) > 0);  // already leaving C4
+  CHECK(std::abs((at(0, 1.47) + 6000) - (at(1, 1.47) + 6700)) < 30);  // same pitch, to within one point
+  CHECK(plan.segments[1].key.canonical.find("bend=-700,") != std::string::npos);
+}
+
+TEST_CASE("plan: no glide across a rest, at the same pitch, or when turned off", "[render][plan]") {
+  TempDir d;
+  const auto bank = make_bank(d, {{"あ", 10, 50, -20, 80, 30}});
+  const auto flat = [](const RenderPlan& p) {
+    for (const auto& s : p.segments)
+      for (const int c : s.request.pitch_bend_cents)
+        if (c != 0) return false;
+    return !p.segments.empty();
+  };
+  CHECK(flat(plan_render(tempo120(), std::vector{ev(bank, "あ", 0, 480, 60), ev(bank, "あ", 960, 480, 67)}, bank, opts())));
+  CHECK(flat(plan_render(tempo120(), std::vector{ev(bank, "あ", 0, 480, 60), ev(bank, "あ", 480, 480, 60)}, bank, opts())));
+  auto off = opts();
+  off.portamento_ms = 0;
+  CHECK(flat(plan_render(tempo120(), std::vector{ev(bank, "あ", 0, 480, 60), ev(bank, "あ", 480, 480, 67)}, bank, off)));
+}
+
+TEST_CASE("plan: a glide wider than the pitch format is limited and reported", "[render][plan]") {
+  TempDir d;
+  const auto bank = make_bank(d, {{"あ", 10, 50, -20, 80, 30}});
+  const auto plan = plan_render(tempo120(), std::vector{ev(bank, "あ", 0, 480, 36), ev(bank, "あ", 480, 480, 72)}, bank, opts());
+  CHECK(plan.segments[1].request.pitch_bend_cents.front() == -2048);
+  const auto c = codes(plan);
+  CHECK(std::find(c.begin(), c.end(), "render.pitch-bend-clamped") != c.end());
+}

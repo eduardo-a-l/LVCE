@@ -37,9 +37,22 @@ std::expected<void, RenderError> ToneResampler::resample(const ResamplerRequest&
   out.channels = 1;
   out.samples.resize(frames);
   constexpr double kTwoPi = 6.283185307179586476925286766559;
+  const bool bent = std::any_of(r.pitch_bend_cents.begin(), r.pitch_bend_cents.end(), [](int c) { return c != 0; });
+  double accumulated = 0.0;
   for (std::size_t i = 0; i < frames; ++i) {
     const double envelope = std::min(1.0, static_cast<double>(i) / attack);
-    out.samples[i] = static_cast<float>(amp * envelope * std::sin(kTwoPi * hz * static_cast<double>(i) / rate_));
+    double phase = kTwoPi * hz * static_cast<double>(i) / rate_;
+    if (bent) {
+      // Follow the pitch curve (tempo * 96 / 60 points per second) by accumulating phase.
+      const double at = static_cast<double>(i) / rate_ * r.tempo_bpm * 96.0 / 60.0;
+      const auto k = std::min(static_cast<std::size_t>(at), r.pitch_bend_cents.size() - 1);
+      const auto k1 = std::min(k + 1, r.pitch_bend_cents.size() - 1);
+      const double f = std::clamp(at - static_cast<double>(k), 0.0, 1.0);
+      const double cents = r.pitch_bend_cents[k] * (1.0 - f) + r.pitch_bend_cents[k1] * f;
+      phase = accumulated;
+      accumulated += kTwoPi * hz * std::exp2(cents / 1200.0) / rate_;
+    }
+    out.samples[i] = static_cast<float>(amp * envelope * std::sin(phase));
   }
   if (stop.stop_requested()) return err(RenderError::Kind::Cancelled, "cancelled");
   if (const auto w = write_wav_file(r.output_wav, out, WavSampleFormat::Pcm16); !w) {
