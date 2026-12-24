@@ -1,4 +1,4 @@
-add_library(lvce_audio audio.cpp meter.cpp sine_generator.cpp null_device.cpp factory.cpp
+add_library(lvce_audio audio.cpp meter.cpp sine_generator.cpp null_device.cpp factory.cpp player.cpp
                        portaudio_device.cpp rtaudio_device.cpp)
 add_library(lvce::audio ALIAS lvce_audio)
 target_include_directories(lvce_audio PUBLIC ${PROJECT_SOURCE_DIR}/include)

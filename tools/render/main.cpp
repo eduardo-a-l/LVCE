@@ -14,6 +14,8 @@
 //   --flags TEXT           resampler flags        --resampler-id TEXT  override the cache identity
 //   --trim-pre-roll        drop audio before time zero (cuts the first consonant)
 //   --clear-cache          empty the cache first
+//   --play                 play the result (--out is then optional); Ctrl+C stops
+//   --loop                 with --play, repeat until Ctrl+C
 //
 // Exit codes: 0 ok, 1 bad usage / compile error / cannot load, 2 rendered but incomplete
 // (some segment failed or the run was interrupted).
@@ -28,6 +30,7 @@
 #include <iterator>
 #include <stop_token>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -38,6 +41,7 @@
 #include <shellapi.h>
 #endif
 
+#include <lvce/audio/player.hpp>
 #include <lvce/lang/compile.hpp>
 #include <lvce/render/audio_io.hpp>
 #include <lvce/render/cache.hpp>
@@ -85,7 +89,7 @@ std::stop_source g_stop;
 extern "C" void on_interrupt(int) { g_stop.request_stop(); }  // request_stop is async-signal-safe in practice
 
 void usage() {
-  std::cerr << "usage: lvce_render SONG.lvce --bank FOLDER --out OUT.wav [--resampler PATH|tone] [--cache FOLDER]\n"
+  std::cerr << "usage: lvce_render SONG.lvce --bank FOLDER (--out OUT.wav | --play [--loop]) [--resampler PATH|tone] [--cache FOLDER]\n"
                "       [--stage-dir FOLDER] [--phonemizer ja-cv] [--track NAME]... [--jobs N] [--timeout MS]\n"
                "       [--sample-rate HZ] [--channels 1|2] [--gain-db DB] [--format 16|24|32f] [--flags TEXT]\n"
                "       [--resampler-id TEXT] [--trim-pre-roll] [--clear-cache]\n";
@@ -97,6 +101,55 @@ std::string tool_identity(const fs::path& exe) {
   const auto mtime = fs::last_write_time(exe, ec);
   return utf8(exe.filename()) + "|" + std::to_string(ec ? 0 : size) + "|" +
          std::to_string(static_cast<long long>(mtime.time_since_epoch().count()));
+}
+
+std::unique_ptr<lvce::audio::AudioDevice> open_output(lvce::audio::Player& player, std::uint32_t sample_rate) {
+  std::string why = "this build has no audio backend (PortAudio was not found when it was configured)";
+  for (auto* make : {&lvce::audio::make_portaudio_device, &lvce::audio::make_rtaudio_device}) {
+    auto device = make();
+    if (!device) continue;
+    lvce::audio::StreamConfig cfg;
+    cfg.sample_rate = sample_rate;
+    cfg.channels = 2;
+    cfg.frames_per_buffer = 512;
+    auto ok = device->open(cfg, player.callback());
+    if (ok) ok = device->start();
+    if (ok) return device;
+    why = std::string(device->backend_name()) + ": " + ok.error();
+  }
+  std::cerr << "cannot play: " << why << "\n";
+  return nullptr;
+}
+
+// Plays until the end (or forever with `loop`), or until Ctrl+C.
+bool play(const render::AudioBuffer& audio, bool loop) {
+  using namespace std::chrono_literals;
+  auto clip = std::make_shared<lvce::audio::Clip>();
+  clip->channels = audio.channels;
+  clip->samples.assign(audio.samples.begin(), audio.samples.end());
+  lvce::audio::Player player;
+  if (loop) player.set_loop(0, clip->frames());
+  player.set_clip(std::move(clip));
+  const auto device = open_output(player, audio.sample_rate);  // declared after, so closed before, the player
+  if (!device) return false;
+  std::cerr << "playing" << (loop ? " in a loop" : "") << " (Ctrl+C stops)\n";
+  player.play();
+  while (!player.finished() && !g_stop.stop_requested()) std::this_thread::sleep_for(20ms);
+  player.pause();  // fades out after Ctrl+C
+  const double latency_ms = device->reported_output_latency_ms().value_or(100.0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<long long>(latency_ms) + 100));
+  device->stop();
+  device->close();
+  return true;
+}
+
+std::string read_problem(const fs::path& path) {
+  std::error_code ec;
+  const auto full = fs::absolute(path, ec);
+  const std::string shown = utf8(ec ? path : full);
+  if (!fs::exists(path, ec)) return "there is no file at " + shown;
+  if (fs::is_directory(path, ec)) return shown + " is a folder, not a song file";
+  return "cannot open " + shown + " (check its permissions)";
 }
 
 const char* sev(lang::Severity s) {
@@ -120,7 +173,7 @@ int main(int argc, char** argv) {
   opt.plan.sample_rate = 44100;
   long long timeout_ms = 30000;
   std::string format = "16";
-  bool trim_pre_roll = false, clear_cache = false;
+  bool trim_pre_roll = false, clear_cache = false, want_play = false, loop = false;
 
   for (std::size_t i = 1; i < args.size(); ++i) {
     const std::string& a = args[i];
@@ -143,6 +196,8 @@ int main(int argc, char** argv) {
     else if (a == "--resampler-id" && (v = next())) resampler_id_arg = *v;
     else if (a == "--trim-pre-roll") trim_pre_roll = true;
     else if (a == "--clear-cache") clear_cache = true;
+    else if (a == "--play") want_play = true;
+    else if (a == "--loop") loop = true;
     else if (!a.empty() && a[0] != '-' && song_arg.empty()) song_arg = a;
     else {
       std::cerr << "unknown or incomplete option: " << a << "\n";
@@ -150,7 +205,7 @@ int main(int argc, char** argv) {
       return 1;
     }
   }
-  if (song_arg.empty() || bank_arg.empty() || out_arg.empty()) {
+  if (song_arg.empty() || bank_arg.empty() || (out_arg.empty() && !want_play) || (loop && !want_play)) {
     usage();
     return 1;
   }
@@ -166,8 +221,8 @@ int main(int argc, char** argv) {
 
   // 1. The song.
   std::ifstream in(path_from_utf8(song_arg), std::ios::binary);
-  if (!in) {
-    std::cerr << "cannot read " << song_arg << "\n";
+  if (!in || fs::is_directory(path_from_utf8(song_arg))) {
+    std::cerr << read_problem(path_from_utf8(song_arg)) << "\n";
     return 1;
   }
   const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -249,14 +304,18 @@ int main(int argc, char** argv) {
   }
 
   // 5. Write.
-  if (const auto w = render::write_wav_file(path_from_utf8(out_arg), result.audio, wav_format); !w) {
-    std::cerr << "cannot write " << out_arg << ": " << w.error() << "\n";
-    return 1;
+  if (!out_arg.empty()) {
+    if (const auto w = render::write_wav_file(path_from_utf8(out_arg), result.audio, wav_format); !w) {
+      std::cerr << "cannot write " << out_arg << ": " << w.error() << "\n";
+      return 1;
+    }
+    std::printf("wrote %s: %.2f s, %u Hz, %u channel%s, peak %.3f\n", out_arg.c_str(), result.audio.duration_s(), result.audio.sample_rate,
+                result.audio.channels, result.audio.channels == 1 ? "" : "s", result.peak);
   }
-  std::printf("wrote %s: %.2f s, %u Hz, %u channel%s, peak %.3f\n", out_arg.c_str(), result.audio.duration_s(), result.audio.sample_rate,
-              result.audio.channels, result.audio.channels == 1 ? "" : "s", result.peak);
   std::printf("segments: %zu (%zu rendered, %zu cached, %zu failed, %zu cancelled) in %.1f s; time zero is %.3f s into the file%s\n",
               result.segments, result.rendered, result.cached, result.failed, result.cancelled, seconds, trim_pre_roll ? 0.0 : result.pre_roll_s,
               trim_pre_roll ? " (pre-roll trimmed)" : "");
+  std::fflush(stdout);
+  if (want_play && !g_stop.stop_requested() && !play(result.audio, loop)) return 1;
   return result.complete() ? 0 : 2;
 }

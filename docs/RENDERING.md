@@ -58,6 +58,15 @@ the rhythm and the crossfades. **It is not a voice.**
 
 ## `lvce_render`
 
+`--play` plays the result on the default output (PortAudio, else RtAudio); `--out` is then optional.
+`--loop` repeats it until Ctrl+C. Rendering finishes before playback starts.
+
+`lvce::audio::Player` does the playback: play, pause, stop, seek, loop and replacing the buffer while
+playing. `process()` runs on the audio thread and never blocks, allocates or frees; a replaced buffer
+is released by the control thread once no callback can still be reading it. Play, pause and seek are
+faded; loop wraps and buffer replacement are not yet, so they can click. There is no transport in
+musical time and no scheduler yet.
+
 ```
 lvce_render SONG.lvce --bank VOICEBANK_FOLDER --out SONG.wav [--resampler PATH|tone] [options]
 ```
@@ -97,4 +106,4 @@ timeline is placed as planned, not that the voice samples line up on the beat.
 
 Pitch curves and portamento, flags and expressions per note, velocity, in-process rendering
 (Worldline), partial re-rendering driven by edits (the cache already makes unchanged segments free),
-streaming/playback of the mixed result, a voicebank registry to pick a bank per track.
+streaming playback while rendering, a voicebank registry to pick a bank per track.
