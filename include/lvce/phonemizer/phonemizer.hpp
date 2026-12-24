@@ -32,6 +32,7 @@ struct NoteInput {
   int midi_note = 60;
   std::string lyric;
   std::optional<std::string> phonetic_hint;  // overrides the lyric when present
+  std::optional<core::Vibrato> vibrato;
 };
 
 struct PhonemeEvent {
@@ -46,6 +47,7 @@ struct PhonemeEvent {
   // Voicebank passed to phonemize(), so it is valid only while that voicebank is alive.
   std::optional<voicebank::AliasRef> entry;
   int midi_note = 60;    // the note's pitch (a continuation takes the new note's pitch)
+  std::optional<core::Vibrato> vibrato;  // the note's, passed on to render planning
   core::Ticks start;     // nominal onset, absolute
   core::Ticks duration;  // until the next phoneme of the note, or the end of the note
   bool phrase_start = false;  // the phoneme follows silence (a "- x" style alias was preferred)

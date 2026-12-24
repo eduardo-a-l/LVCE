@@ -61,7 +61,8 @@ the rhythm and the crossfades. **It is not a voice.**
 Two notes that touch glide into each other: a cosine curve of `portamento_ms` (default 80,
 `--portamento`) centred on the boundary, at most half of either note. Each segment's pitch string is
 read from one line for the whole phrase, so the two sides of a crossfade agree. There is no glide
-across a rest or between overlapping notes, and no vibrato or per-note control yet. A glide makes a
+across a rest or between overlapping notes, and no per-note glide control yet. Vibrato (`@vibrato`, see
+LANGUAGE.md) is added to the same pitch line. A glide makes a
 segment depend on its neighbour's pitch, so changing one note can re-render the notes next to it.
 
 ## `lvce_render`

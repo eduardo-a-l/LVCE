@@ -47,7 +47,18 @@ struct PitchNote {
   int midi = 60;
   bool linked = false;
   double glide_s = 0;
+  std::optional<core::Vibrato> vibrato{};
 };
+
+// Vibrato of one note at time t: starts after its delay, fades in and out, and is over before the
+// glide into the next note begins (at `until`).
+double vibrato_at(const PitchNote& n, double until, double t) {
+  if (!n.vibrato) return 0.0;
+  const double start = n.onset_s + std::min(n.vibrato->delay_s, (n.end_s - n.onset_s) / 2.0);
+  if (t <= start || t >= until) return 0.0;
+  const double envelope = std::min({1.0, (t - start) / 0.15, (until - t) / 0.1});
+  return n.vibrato->depth_cents * envelope * std::sin(2.0 * 3.14159265358979323846 * n.vibrato->rate_hz * (t - start));
+}
 
 // Pitch in cents at time t, within the phrase that contains line[at].
 double pitch_at(const std::vector<PitchNote>& line, std::size_t at, double t) {
@@ -56,8 +67,10 @@ double pitch_at(const std::vector<PitchNote>& line, std::size_t at, double t) {
   while (line[i].linked && t < line[i].onset_s - line[i].glide_s) --i;
   while (i + 1 < line.size() && line[i + 1].linked && t >= line[i + 1].onset_s - line[i + 1].glide_s) ++i;
   const PitchNote& n = line[i];
+  const bool glides_on = i + 1 < line.size() && line[i + 1].linked;
+  const double until = glides_on ? line[i + 1].onset_s - line[i + 1].glide_s : n.end_s;
   const double cents = n.midi * 100.0;
-  if (!n.linked || n.glide_s <= 0.0 || t >= n.onset_s + n.glide_s) return cents;
+  if (!n.linked || n.glide_s <= 0.0 || t >= n.onset_s + n.glide_s) return cents + vibrato_at(n, until, t);
   const double x = std::clamp((t - (n.onset_s - n.glide_s)) / (2.0 * n.glide_s), 0.0, 1.0);
   const double from = line[i - 1].midi * 100.0;
   return from + (cents - from) * (0.5 - 0.5 * std::cos(3.14159265358979323846 * x));
@@ -140,7 +153,7 @@ RenderPlan plan_render(const core::TempoMap& tempo, std::span<const phonemizer::
       line.back().end = std::max(line.back().end, end);
       line.back().end_s = tempo.to_seconds(line.back().end).value;
     } else {
-      line.push_back({e.start, end, tempo.to_seconds(e.start).value, tempo.to_seconds(end).value, e.midi_note});
+      line.push_back({e.start, end, tempo.to_seconds(e.start).value, tempo.to_seconds(end).value, e.midi_note, false, 0.0, e.vibrato});
     }
     line_of[i] = line.size() - 1;
   }

@@ -65,6 +65,13 @@ Json encode_note(const Note& n) {
   put(o, "midi_note", Json(n.midi_note));
   put(o, "lyric", Json(n.lyric));
   if (n.phonetic_hint) put(o, "phonetic_hint", Json(*n.phonetic_hint));
+  if (n.vibrato) {
+    auto v = obj();
+    put(v, "depth_cents", Json(n.vibrato->depth_cents));
+    put(v, "rate_hz", Json(n.vibrato->rate_hz));
+    put(v, "delay_s", Json(n.vibrato->delay_s));
+    put(o, "vibrato", Json(std::move(v)));
+  }
   return Json(std::move(o));
 }
 
@@ -200,7 +207,7 @@ Decoded<Provenance> decode_provenance(const Json& j, const std::string& path, st
 
 Decoded<Note> decode_note(const Json& j, const std::string& path, std::vector<std::string>& w) {
   if (!j.is_object()) return std::unexpected(path + ": expected an object");
-  warn_unknown(j, path, {"identity", "provenance", "start", "duration", "midi_note", "lyric", "phonetic_hint"}, w);
+  warn_unknown(j, path, {"identity", "provenance", "start", "duration", "midi_note", "lyric", "phonetic_hint", "vibrato"}, w);
   Note n;
   LVCE_TRY(id_j, need(j, path, "identity"));
   LVCE_TRY(id, decode_identity(*id_j, at(path, "identity"), w));
@@ -221,6 +228,22 @@ Decoded<Note> decode_note(const Json& j, const std::string& path, std::vector<st
   LVCE_TRY(ly, as_string(*ly_j, at(path, "lyric")));
   n.lyric = std::move(ly);
   if (const Json* h = j.find("phonetic_hint")) { LVCE_TRY(v, as_string(*h, at(path, "phonetic_hint"))); n.phonetic_hint = std::move(v); }
+  if (const Json* v = j.find("vibrato")) {
+    const std::string p = at(path, "vibrato");
+    if (!v->is_object()) return std::unexpected(p + ": expected an object");
+    warn_unknown(*v, p, {"depth_cents", "rate_hz", "delay_s"}, w);
+    core::Vibrato vib;
+    LVCE_TRY(de_j, need(*v, p, "depth_cents"));
+    LVCE_TRY(de, as_double(*de_j, at(p, "depth_cents")));
+    LVCE_TRY(ra_j, need(*v, p, "rate_hz"));
+    LVCE_TRY(ra, as_double(*ra_j, at(p, "rate_hz")));
+    LVCE_TRY(dl_j, need(*v, p, "delay_s"));
+    LVCE_TRY(dl, as_double(*dl_j, at(p, "delay_s")));
+    vib.depth_cents = de;
+    vib.rate_hz = ra;
+    vib.delay_s = dl;
+    n.vibrato = vib;
+  }
   return n;
 }
 

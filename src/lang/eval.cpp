@@ -238,6 +238,7 @@ class Evaluator {
   // Identity and provenance context.
   std::vector<std::string> name_prefix_;
   std::vector<std::uint32_t> path_;
+  std::optional<core::Vibrato> vibrato_;
   std::vector<std::string> generators_;
 
   // -- errors and limits ----------------------------------------------------------------------
@@ -527,8 +528,38 @@ class Evaluator {
 
   Flow exec(const Stmt& s) {
     if (!step(s.span)) return Flow::Halt;
+    // @vibrato holds for everything the statement produces, including calls it makes.
+    const auto outer_vibrato = vibrato_;
+    for (const auto& a : s.annotations) {
+      if (a.name == "vibrato" && !apply_vibrato(a)) return Flow::Halt;
+    }
     const Flow f = std::visit([&](const auto& n) { return exec_node(s, n); }, s.node);
+    vibrato_ = outer_vibrato;
     return halted_ ? Flow::Halt : f;
+  }
+
+  bool apply_vibrato(const Annotation& a) {
+    core::Vibrato v;
+    double* const fields[] = {&v.depth_cents, &v.rate_hz, &v.delay_s};
+    for (std::size_t i = 0; i < a.args.size() && i < 3; ++i) {
+      const Value value = eval(*a.args[i]);
+      if (halted_) return false;
+      const auto c = to_const(value);
+      const auto number = c ? detail::as_double(*c) : std::nullopt;
+      if (!number) {
+        fail("eval.invalid-vibrato", "@vibrato takes numbers", a.args[i]->span);
+        return false;
+      }
+      *fields[i] = *number;
+    }
+    if (!(v.depth_cents >= 0 && v.depth_cents <= 200) || !(v.rate_hz >= 0.1 && v.rate_hz <= 20) ||
+        !(v.delay_s >= 0 && v.delay_s <= 10)) {
+      fail("eval.invalid-vibrato", "@vibrato needs a depth of 0..200 cents, a rate of 0.1..20 Hz and a delay of 0..10 s", a.span);
+      return false;
+    }
+    if (v.depth_cents > 0) vibrato_ = v;
+    else vibrato_.reset();  // depth 0 switches an inherited vibrato off
+    return true;
   }
 
   Flow exec_node(const Stmt&, const EmptyStmt&) { return Flow::Next; }
@@ -809,6 +840,7 @@ class Evaluator {
     note.duration = *ticks;
     note.midi_note = static_cast<int>(midi);
     if (const auto* l = std::get_if<std::string>(&lyric.v)) note.lyric = *l;
+    note.vibrato = vibrato_;
     part_->part.notes.push_back(std::move(note));
     return advance(ticks->value, n.duration->span) ? Flow::Next : Flow::Halt;
   }

@@ -67,6 +67,14 @@ struct Provenance {
   bool operator==(const Provenance&) const = default;
 };
 
+// Periodic pitch variation of a note.
+struct Vibrato {
+  double depth_cents = 35.0;  // peak deviation
+  double rate_hz = 5.5;
+  double delay_s = 0.25;  // held straight this long first (at most half the note)
+  bool operator==(const Vibrato&) const = default;
+};
+
 struct Note {
   EventIdentity identity;
   Provenance provenance;
@@ -75,6 +83,7 @@ struct Note {
   int midi_note = 60;
   std::string lyric;
   std::optional<std::string> phonetic_hint;
+  std::optional<Vibrato> vibrato;
 };
 
 // A section of musical material placed on a track.

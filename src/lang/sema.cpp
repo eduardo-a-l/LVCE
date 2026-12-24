@@ -610,9 +610,26 @@ class Analyzer {
   // -- annotations ----------------------------------------------------------------------------
 
   void check_annotations(const Stmt& s) {
+    bool has_vibrato = false;
     for (const auto& a : s.annotations) {
+      if (a.name == "vibrato") {
+        const bool sounding = std::holds_alternative<NoteStmt>(s.node) || std::holds_alternative<ForStmt>(s.node) ||
+                              std::holds_alternative<WhileStmt>(s.node) || std::holds_alternative<ContainerDecl>(s.node) ||
+                              std::holds_alternative<ExprStmt>(s.node);
+        if (!sounding) error("sema.misplaced-annotation", "@vibrato applies to notes, calls, loops and containers", a.span);
+        if (has_vibrato) error("sema.invalid-annotation", "@vibrato is given twice", a.span);
+        has_vibrato = true;
+        if (a.args.size() > 3) error("sema.invalid-annotation", "@vibrato takes at most: depth in cents, rate in Hz, delay in seconds", a.span);
+        for (const auto& arg : a.args) {
+          const auto t = to_string(value(*arg));
+          if (t != "int" && t != "float" && t != "ratio" && t != "<error>") {
+            error("sema.invalid-annotation", "@vibrato takes numbers, not " + t, arg->span);
+          }
+        }
+        continue;
+      }
       if (a.name != "id") {
-        warn("sema.unknown-annotation", "unknown annotation '@" + a.name + "' (known: @id)", a.span);
+        warn("sema.unknown-annotation", "unknown annotation '@" + a.name + "' (known: @id, @vibrato)", a.span);
         continue;
       }
       const bool targetable = std::holds_alternative<NoteStmt>(s.node) || std::holds_alternative<RestStmt>(s.node) ||
