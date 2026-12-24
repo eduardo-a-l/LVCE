@@ -1,10 +1,13 @@
 #include <atomic>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <thread>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <lvce/audio/live.hpp>
 #include <lvce/audio/null_device.hpp>
 #include <lvce/audio/player.hpp>
 
@@ -143,4 +146,61 @@ TEST_CASE("Player buffer replacement is safe while another thread plays", "[play
   done.store(true);
   audio.join();
   CHECK(p.collect() == 0);
+}
+
+TEST_CASE("SourceWatcher reports a saved change once it has settled", "[live]") {
+  const auto path = std::filesystem::temp_directory_path() / "lvce_watch_test.lvce";
+  const auto write = [&](const char* text) { std::ofstream(path, std::ios::binary) << text; };
+  write("one");
+  lvce::audio::SourceWatcher w(path, "one");
+  CHECK_FALSE(w.poll());
+  write("tw");
+  CHECK_FALSE(w.poll());
+  write("two");  // still being written: waits again
+  CHECK_FALSE(w.poll());
+  CHECK(w.poll() == "two");
+  CHECK_FALSE(w.poll());
+  write("");
+  CHECK_FALSE(w.poll());
+  CHECK_FALSE(w.poll());
+  std::filesystem::remove(path);
+  CHECK_FALSE(w.poll());
+  write("one");
+  CHECK_FALSE(w.poll());
+  CHECK(w.poll() == "one");
+  std::filesystem::remove(path);
+}
+
+TEST_CASE("swap_clip keeps the musical time when the pre-roll changes", "[live]") {
+  Player p(1);
+  p.set_clip(ramp_clip(20));
+  p.play();
+  run(p, 6);
+  lvce::audio::swap_clip(p, ramp_clip(30), {2, 5, false}, [&] { run(p, 1); });
+  CHECK(p.playing());
+  CHECK(run(p, 2) == V{10, 11});  // was at frame 6, zero moved by +3
+}
+
+TEST_CASE("swap_clip restarts after the end and wraps a loop that became shorter", "[live]") {
+  Player p(1);
+  p.set_clip(ramp_clip(3));
+  p.play();
+  run(p, 5);
+  REQUIRE(p.finished());
+  lvce::audio::swap_clip(p, ramp_clip(4), {}, [&] { run(p, 1); });
+  CHECK(run(p, 2) == V{1, 2});
+
+  lvce::audio::swap_clip(p, ramp_clip(2), {0, 0, true}, [&] { run(p, 1); });
+  CHECK(run(p, 5) == V{1, 2, 1, 2, 1});
+}
+
+TEST_CASE("swap_clip does not hang when the device stops calling back", "[live]") {
+  Player p(64);
+  p.set_clip(ramp_clip(100));
+  p.play();
+  run(p, 4);
+  int waits = 0;
+  lvce::audio::swap_clip(p, ramp_clip(10), {}, [&] { ++waits; }, 3);
+  CHECK(waits == 3);
+  CHECK(p.playing());
 }
