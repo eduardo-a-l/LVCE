@@ -56,6 +56,14 @@ samples. It makes the whole pipeline checkable without any UTAU tool: the tests 
 each note in the mixed audio (C4/E4/G4 within 4 Hz) and the silence of a rest. It also lets you hear
 the rhythm and the crossfades. **It is not a voice.**
 
+## Pitch glides
+
+Two notes that touch glide into each other: a cosine curve of `portamento_ms` (default 80,
+`--portamento`) centred on the boundary, at most half of either note. Each segment's pitch string is
+read from one line for the whole phrase, so the two sides of a crossfade agree. There is no glide
+across a rest or between overlapping notes, and no vibrato or per-note control yet. A glide makes a
+segment depend on its neighbour's pitch, so changing one note can re-render the notes next to it.
+
 ## `lvce_render`
 
 `--play` plays the result on the default output (PortAudio, else RtAudio); `--out` is then optional.

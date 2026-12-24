@@ -12,6 +12,7 @@
 //   --sample-rate HZ       default 44100          --channels 1|2 default 1
 //   --gain-db DB           default 0              --format 16|24|32f   default 16
 //   --flags TEXT           resampler flags        --resampler-id TEXT  override the cache identity
+//   --portamento MS        glide between touching notes (default 80; 0 = off)
 //   --trim-pre-roll        drop audio before time zero (cuts the first consonant)
 //   --clear-cache          empty the cache first
 //   --play                 play the result (--out is then optional); Ctrl+C stops
@@ -98,7 +99,7 @@ void usage() {
   std::cerr << "usage: lvce_render SONG.lvce --bank FOLDER (--out OUT.wav | --play | --watch) [--loop] [--resampler PATH|tone] [--cache FOLDER]\n"
                "       [--stage-dir FOLDER] [--phonemizer ja-cv] [--track NAME]... [--jobs N] [--timeout MS]\n"
                "       [--sample-rate HZ] [--channels 1|2] [--gain-db DB] [--format 16|24|32f] [--flags TEXT]\n"
-               "       [--resampler-id TEXT] [--trim-pre-roll] [--clear-cache]\n";
+               "       [--resampler-id TEXT] [--portamento MS] [--trim-pre-roll] [--clear-cache]\n";
 }
 
 std::string tool_identity(const fs::path& exe) {
@@ -228,6 +229,7 @@ int main(int argc, char** argv) {
     else if (a == "--gain-db" && (v = next())) opt.mix.gain_db = std::atof(v->c_str());
     else if (a == "--format" && (v = next())) format = *v;
     else if (a == "--flags" && (v = next())) opt.plan.flags = *v;
+    else if (a == "--portamento" && (v = next())) opt.plan.portamento_ms = std::clamp(std::atof(v->c_str()), 0.0, 1000.0);
     else if (a == "--resampler-id" && (v = next())) resampler_id_arg = *v;
     else if (a == "--trim-pre-roll") trim_pre_roll = true;
     else if (a == "--clear-cache") clear_cache = true;

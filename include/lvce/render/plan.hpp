@@ -46,6 +46,9 @@ struct PlanOptions {
   int sample_rate = 44100;  // part of the rendering configuration, hence of the key
   std::string flags;        // resampler flags passed with every segment
   double request_granularity_ms = 50.0;
+  // Length of the glide between two touching notes, centred on the boundary and limited to half of
+  // either note. 0 turns glides off. Rests and overlapping notes never glide.
+  double portamento_ms = 80.0;
   double min_audible_ms = 10.0;       // a phoneme masked by its successor is kept at least this long
   double default_fade_in_ms = 5.0;    // after silence
   double default_fade_out_ms = 10.0;  // before silence
