@@ -1,0 +1,57 @@
+#pragma once
+// What an application needs to turn song source text into playable audio: a voicebank and a
+// backend opened once, then build() for every new version of the text. No Qt and no audio device.
+// A Session is used by one thread at a time.
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <memory>
+#include <stop_token>
+#include <string>
+#include <vector>
+
+#include <lvce/audio/player.hpp>
+
+namespace lvce::app {
+
+struct SessionSettings {
+  std::filesystem::path bank;       // voicebank folder
+  std::filesystem::path resampler;  // resampler program; empty = the built-in sine tone
+  std::filesystem::path work_dir;   // render cache and staged samples; empty = the system temp folder
+};
+
+struct Message {
+  enum class Severity { Note, Warning, Error };
+  Severity severity = Severity::Error;
+  std::string text;
+  std::uint32_t line = 0;    // 1-based; 0 = not tied to a place in the source
+  std::uint32_t column = 0;
+};
+
+struct Build {
+  std::shared_ptr<const audio::Clip> clip;  // null if nothing could be rendered
+  std::uint64_t zero = 0;                   // frame of musical time zero in the clip
+  bool complete = false;                    // every planned segment is in the clip
+  std::size_t rendered = 0;
+  std::size_t cached = 0;
+  std::vector<Message> messages;
+};
+
+class Session {
+ public:
+  static constexpr std::uint32_t kSampleRate = 44100;
+
+  [[nodiscard]] static std::expected<std::unique_ptr<Session>, std::string> open(const SessionSettings& settings);
+  ~Session();
+  Session(const Session&) = delete;
+  Session& operator=(const Session&) = delete;
+
+  [[nodiscard]] Build build(const std::string& source, const std::string& file_name, std::stop_token stop = {});
+
+ private:
+  struct Impl;
+  explicit Session(std::unique_ptr<Impl> impl);
+  std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace lvce::app

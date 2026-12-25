@@ -16,6 +16,7 @@ endif()
 option(LVCE_BUILD_TESTS "Build unit tests" ON)
 option(LVCE_BUILD_TOOLS "Build prototype/diagnostic tools" ON)
 option(LVCE_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
+option(LVCE_BUILD_GUI "Build the desktop application if Qt 6 is found" ON)
 
 include(CheckCXXSourceCompiles)
 check_cxx_source_compiles("
@@ -35,6 +36,14 @@ else()
 endif()
 
 add_subdirectory(src)
+
+if(LVCE_BUILD_TESTS)
+  enable_testing()
+endif()
+
+if(LVCE_BUILD_GUI)
+  add_subdirectory(gui)
+endif()
 
 if(LVCE_BUILD_TOOLS)
   add_subdirectory(tools)

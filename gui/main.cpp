@@ -1,0 +1,373 @@
+// The LVCE desktop application: a code editor with transport controls. Saving (or Ctrl+Return)
+// while a song plays re-renders it and swaps the new audio in at the same musical time.
+#include <cstdio>
+#include <memory>
+#include <optional>
+#include <thread>
+
+#include <QAction>
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QFontDatabase>
+#include <QLabel>
+#include <QListWidget>
+#include <QMainWindow>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QSaveFile>
+#include <QSettings>
+#include <QSplitter>
+#include <QStatusBar>
+#include <QStyleHints>
+#include <QTextBlock>
+#include <QTimer>
+#include <QToolBar>
+#include <QCloseEvent>
+
+#include <lvce/app/session.hpp>
+#include <lvce/audio/device.hpp>
+#include <lvce/audio/live.hpp>
+
+#include "editor.hpp"
+#include "highlighter.hpp"
+#include "theme.hpp"
+
+namespace {
+
+std::filesystem::path to_path(const QString& s) { return std::filesystem::path(s.toStdU16String()); }
+
+const char* const kExample =
+    "tempo 100;\n"
+    "track vocal {\n"
+    "  part verse {\n"
+    "    note C4 1/4 \"さ\"; note D4 1/4 \"く\"; note E4 1/4 \"ら\"; rest 1/4;\n"
+    "    note C4 1/2 \"か\"; @vibrato note G4 1/2 \"ー\";\n"
+    "  }\n"
+    "}\n";
+
+class MainWindow : public QMainWindow {
+ public:
+  MainWindow() {
+    editor_ = new lvce::gui::Editor;
+    QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    font.setPointSize(font.pointSize() + 1);
+    editor_->setFont(font);
+    editor_->setLineWrapMode(QPlainTextEdit::NoWrap);
+    editor_->setTabStopDistance(2 * editor_->fontMetrics().horizontalAdvance(' '));
+    new lvce::gui::Highlighter(editor_->document());
+    messages_ = new QListWidget;
+    auto* split = new QSplitter(Qt::Vertical);
+    split->addWidget(editor_);
+    split->addWidget(messages_);
+    split->setStretchFactor(0, 4);
+    split->setStretchFactor(1, 1);
+    setCentralWidget(split);
+    time_ = new QLabel;
+    statusBar()->addPermanentWidget(time_);
+
+    auto* file = menuBar()->addMenu("&File");
+    auto* song = menuBar()->addMenu("&Song");
+    auto* settings = menuBar()->addMenu("S&ettings");
+    auto* bar = addToolBar("Transport");
+    bar->setMovable(false);
+    const auto add = [this](QMenu* menu, const QString& text, const QKeySequence& keys, auto slot) {
+      auto* a = menu->addAction(text);
+      a->setShortcut(keys);
+      connect(a, &QAction::triggered, this, slot);
+      return a;
+    };
+    add(file, "&Open…", QKeySequence::Open, [this] { open_dialog(); });
+    add(file, "&Save", QKeySequence::Save, [this] { if (save() && playing_) apply(); });
+    add(file, "Save &As…", QKeySequence::SaveAs, [this] { save_as(); });
+    add(file, "&Quit", QKeySequence::Quit, [this] { close(); });
+    bar->addAction(add(song, "&Play", Qt::Key_F5, [this] { play(); }));
+    bar->addAction(add(song, "S&top", Qt::Key_F6, [this] { stop(); }));
+    bar->addAction(add(song, "&Apply changes", Qt::CTRL | Qt::Key_Return, [this] { apply(); }));
+    loop_ = song->addAction("&Loop");
+    loop_->setCheckable(true);
+    connect(loop_, &QAction::toggled, this, [this](bool on) {
+      if (current_) player_.set_loop(0, on ? current_->frames() : 0);
+    });
+    bar->addAction(loop_);
+    add(settings, "Choose &voicebank folder…", {}, [this] { choose("bank", true, "Voicebank folder"); });
+    add(settings, "Choose &resampler…", {}, [this] { choose("resampler", false, "Resampler program"); });
+    add(settings, "Use the built-in &tone instead", {}, [this] { set_setting("resampler", {}); });
+    add(settings, "Choose folder for temporary &files…", {}, [this] { choose("work", true, "Folder for renders"); });
+
+    connect(messages_, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) { jump(item); });
+    connect(messages_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { jump(item); });
+    connect(editor_->document(), &QTextDocument::modificationChanged, this, &QWidget::setWindowModified);
+    auto* tick = new QTimer(this);
+    connect(tick, &QTimer::timeout, this, [this] { update_time(); });
+    tick->start(100);
+
+    editor_->setPlainText(QString::fromUtf8(kExample));
+    editor_->document()->setModified(false);
+    set_path({});
+    resize(900, 640);
+  }
+
+  ~MainWindow() override {
+    worker_ = {};  // requests a stop and joins before anything it uses goes away
+    if (device_) {
+      device_->stop();
+      device_->close();
+    }
+  }
+
+  bool load(const QString& path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+      report("cannot open " + path + ": " + f.errorString());
+      return false;
+    }
+    editor_->setPlainText(QString::fromUtf8(f.readAll()));
+    editor_->document()->setModified(false);
+    set_path(path);
+    return true;
+  }
+
+  // Test support: save a picture of the window once the smoke build is done.
+  QString picture;
+
+  // Test support: render without a sound card and report through the exit code.
+  void smoke(const QString& folder) {
+    smoke_ = true;
+    settings_override_bank_ = folder + "/bank";
+    load(folder + "/song.lvce");
+    apply();
+  }
+
+ protected:
+  void closeEvent(QCloseEvent* event) override {
+    if (may_discard()) event->accept();
+    else event->ignore();
+  }
+
+ private:
+  // ---- files ------------------------------------------------------------------------------
+  void set_path(const QString& path) {
+    path_ = path;
+    setWindowTitle((path.isEmpty() ? QString("untitled") : QDir::toNativeSeparators(path)) + "[*] - LVCE");
+  }
+  bool may_discard() {
+    if (smoke_ || !editor_->document()->isModified()) return true;
+    const auto answer = QMessageBox::question(this, "LVCE", "Save your changes?",
+                                              QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    if (answer == QMessageBox::Save) return save();
+    return answer == QMessageBox::Discard;
+  }
+  void open_dialog() {
+    if (!may_discard()) return;
+    const auto path = QFileDialog::getOpenFileName(this, "Open song", path_, "LVCE songs (*.lvce);;All files (*)");
+    if (!path.isEmpty()) load(path);
+  }
+  bool save_as() {
+    const auto path = QFileDialog::getSaveFileName(this, "Save song", path_, "LVCE songs (*.lvce)");
+    if (path.isEmpty()) return false;
+    set_path(path);
+    return save();
+  }
+  bool save() {
+    if (path_.isEmpty()) return save_as();
+    QSaveFile f(path_);
+    const QByteArray text = editor_->toPlainText().toUtf8();
+    if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size() || !f.commit()) {
+      report("cannot save " + path_ + ": " + f.errorString());
+      return false;
+    }
+    editor_->document()->setModified(false);
+    return true;
+  }
+
+  // ---- settings ---------------------------------------------------------------------------
+  QString setting(const char* key) const { return QSettings().value(key).toString(); }
+  void set_setting(const char* key, const QString& value) {
+    QSettings().setValue(key, value);
+    session_.reset();  // reopened by the next build (a running build keeps its own reference)
+    statusBar()->showMessage("Setting saved; press Play or Apply changes", 5000);
+  }
+  void choose(const char* key, bool folder, const QString& title) {
+    const auto picked = folder ? QFileDialog::getExistingDirectory(this, title, setting(key))
+                               : QFileDialog::getOpenFileName(this, title, setting(key));
+    if (!picked.isEmpty()) set_setting(key, picked);
+  }
+
+  // ---- rendering --------------------------------------------------------------------------
+  void report(const QString& text) {
+    messages_->clear();
+    messages_->addItem(text);
+  }
+
+  void apply() {
+    if (busy_) {
+      again_ = true;  // render once more when the running build is done
+      return;
+    }
+    if (!session_) {
+      lvce::app::SessionSettings s;
+      QString bank = settings_override_bank_.isEmpty() ? setting("bank") : settings_override_bank_;
+      s.bank = to_path(bank);
+      if (!smoke_) {
+        s.resampler = to_path(setting("resampler"));
+        s.work_dir = to_path(setting("work"));
+      }
+      auto opened = lvce::app::Session::open(s);
+      if (!opened) {
+        report(QString::fromStdString(opened.error()) + " (see the Settings menu)");
+        want_play_ = false;
+        if (smoke_) QApplication::exit(1);
+        return;
+      }
+      session_ = std::move(*opened);
+    }
+    busy_ = true;
+    statusBar()->showMessage("Rendering…");
+    worker_ = std::jthread([this, session = session_, source = editor_->toPlainText().toStdString(),
+                            name = path_.toStdString()](std::stop_token stop) {
+      auto build = std::make_shared<lvce::app::Build>(session->build(source, name, stop));
+      if (stop.stop_requested()) return;
+      QMetaObject::invokeMethod(this, [this, build] { finished(*build); }, Qt::QueuedConnection);
+    });
+  }
+
+  void finished(const lvce::app::Build& build) {
+    busy_ = false;
+    messages_->clear();
+    for (const auto& m : build.messages) {
+      const char* kind = m.severity == lvce::app::Message::Severity::Error     ? "error"
+                         : m.severity == lvce::app::Message::Severity::Warning ? "warning"
+                                                                               : "note";
+      QString text = QString(kind) + ": " + QString::fromStdString(m.text);
+      if (m.line > 0) text = "line " + QString::number(m.line) + ": " + text;
+      auto* item = new QListWidgetItem(text, messages_);
+      if (m.severity == lvce::app::Message::Severity::Error) item->setForeground(lvce::gui::theme::coral);
+      else if (m.severity == lvce::app::Message::Severity::Warning) item->setForeground(lvce::gui::theme::sand);
+      item->setData(Qt::UserRole, m.line);
+      item->setData(Qt::UserRole + 1, m.column);
+    }
+    // While something plays, a version with holes does not replace the last good one.
+    if (build.clip && (build.complete || !playing_)) {
+      if (playing_) {
+        lvce::audio::swap_clip(player_, build.clip, {zero_, build.zero, loop_->isChecked()},
+                               [] { std::this_thread::sleep_for(std::chrono::milliseconds(2)); });
+      } else {
+        player_.stop();  // a new start is from the beginning, also after the last one ran to the end
+        player_.set_clip(build.clip);
+        player_.set_loop(0, loop_->isChecked() ? build.clip->frames() : 0);
+      }
+      current_ = build.clip;
+      zero_ = build.zero;
+      statusBar()->showMessage(QString("Ready: %1 rendered, %2 from cache").arg(build.rendered).arg(build.cached), 5000);
+      if (want_play_) start();
+    } else {
+      statusBar()->showMessage(playing_ ? "Still playing the last good version" : "Nothing to play", 5000);
+      want_play_ = false;
+    }
+    if (smoke_) {
+      std::printf("frames=%llu complete=%d messages=%zu\n",
+                  static_cast<unsigned long long>(build.clip ? build.clip->frames() : 0), build.complete ? 1 : 0, build.messages.size());
+      if (!picture.isEmpty()) grab().save(picture);
+      QApplication::exit(build.clip && build.complete ? 0 : 1);
+    }
+    if (std::exchange(again_, false)) apply();
+  }
+
+  // ---- transport --------------------------------------------------------------------------
+  void play() {
+    want_play_ = true;
+    apply();  // always render what is in the editor now
+  }
+  void start() {
+    want_play_ = false;
+    if (smoke_ || !open_device()) return;
+    player_.play();
+    playing_ = true;
+  }
+  void stop() {
+    want_play_ = false;
+    playing_ = false;
+    player_.stop();
+  }
+  bool open_device() {
+    if (device_) return true;
+    QString why = "this build has no audio output (PortAudio was not found)";
+    for (auto* make : {&lvce::audio::make_portaudio_device, &lvce::audio::make_rtaudio_device}) {
+      auto device = make();
+      if (!device) continue;
+      lvce::audio::StreamConfig cfg;
+      cfg.sample_rate = lvce::app::Session::kSampleRate;
+      cfg.channels = 2;
+      cfg.frames_per_buffer = 512;
+      auto ok = device->open(cfg, player_.callback());
+      if (ok) ok = device->start();
+      if (ok) {
+        device_ = std::move(device);
+        return true;
+      }
+      why = QString::fromStdString(ok.error());
+    }
+    report("cannot play: " + why);
+    return false;
+  }
+  void update_time() {
+    player_.collect();
+    if (playing_ && player_.finished()) playing_ = false;
+    const double s = (static_cast<double>(player_.position()) - static_cast<double>(zero_)) / lvce::app::Session::kSampleRate;
+    time_->setText(QString("%1 %2 s").arg(playing_ ? "▶" : "■").arg(std::max(0.0, s), 0, 'f', 1));
+  }
+  void jump(const QListWidgetItem* item) {
+    const int line = item->data(Qt::UserRole).toInt();
+    if (line <= 0) return;
+    const auto block = editor_->document()->findBlockByNumber(line - 1);
+    if (!block.isValid()) return;
+    QTextCursor c(block);
+    // Columns count code points; the cursor counts UTF-16 units.
+    const auto points = block.text().toUcs4();
+    const int column = std::clamp(item->data(Qt::UserRole + 1).toInt() - 1, 0, static_cast<int>(points.size()));
+    c.setPosition(block.position() + static_cast<int>(QString::fromUcs4(reinterpret_cast<const char32_t*>(points.constData()), column).size()));
+    editor_->setTextCursor(c);
+    editor_->setFocus();
+  }
+
+  QPlainTextEdit* editor_ = nullptr;
+  QListWidget* messages_ = nullptr;
+  QLabel* time_ = nullptr;
+  QAction* loop_ = nullptr;
+  QString path_;
+  QString settings_override_bank_;
+
+  std::shared_ptr<lvce::app::Session> session_;
+  lvce::audio::Player player_;
+  std::unique_ptr<lvce::audio::AudioDevice> device_;  // destroyed before player_
+  std::shared_ptr<const lvce::audio::Clip> current_;
+  std::uint64_t zero_ = 0;
+  bool playing_ = false;
+  bool want_play_ = false;
+  bool busy_ = false;
+  bool again_ = false;
+  bool smoke_ = false;
+  std::jthread worker_;
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  QApplication app(argc, argv);
+  QApplication::setOrganizationName("LVCE");
+  QApplication::setApplicationName("LVCE");
+  lvce::gui::theme::apply(app);
+  MainWindow window;
+  window.show();
+  const QStringList args = QApplication::arguments();
+  if ((args.size() == 3 || args.size() == 4) && args[1] == "--smoke") {
+    if (args.size() == 4) window.picture = args[3];
+    QTimer::singleShot(0, &window, [&] { window.smoke(args[2]); });
+  } else if (args.size() > 1) {
+    window.load(args[1]);
+  }
+  return app.exec();
+}
