@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <lvce/app/session.hpp>
 
 #include <chrono>
@@ -83,6 +84,24 @@ std::expected<std::unique_ptr<Session>, std::string> Session::open(const Session
   return std::unique_ptr<Session>(new Session(std::move(impl)));
 }
 
+namespace {
+
+// Points a message at the place in the source where its note is written.
+void locate(const core::Project& project, const core::EventIdentity& note, Message& m) {
+  for (const auto& track : project.tracks) {
+    for (const auto& part : track.parts) {
+      for (const auto& n : part.notes) {
+        if (!(n.identity == note)) continue;
+        m.line = n.provenance.location.line;
+        m.column = n.provenance.location.column;
+        return;
+      }
+    }
+  }
+}
+
+}  // namespace
+
 Build Session::build(const std::string& source, const std::string& file_name, std::stop_token stop) {
   Build out;
   lang::EvalOptions eval;
@@ -112,7 +131,11 @@ Build Session::build(const std::string& source, const std::string& file_name, st
     const auto severity = d.severity == render::SongDiagnostic::Severity::Error     ? Message::Severity::Error
                           : d.severity == render::SongDiagnostic::Severity::Warning ? Message::Severity::Warning
                                                                                     : Message::Severity::Note;
-    out.messages.push_back({severity, d.message});
+    Message m{severity, d.message};
+    if (d.note) locate(song.project, *d.note, m);
+    // A note written once but sung often (a loop, a pattern) is reported once.
+    const auto same = [&m](const Message& o) { return o.line == m.line && o.column == m.column && o.text == m.text; };
+    if (std::none_of(out.messages.begin(), out.messages.end(), same)) out.messages.push_back(std::move(m));
   }
   out.rendered = result.rendered;
   out.cached = result.cached;

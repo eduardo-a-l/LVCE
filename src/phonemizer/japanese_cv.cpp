@@ -52,11 +52,14 @@ class Run {
       return;
     }
     // 2. Split into morae (romaji is converted to kana first).
-    std::string text = lyric;
+    // A word of letters that is not romaji stays whole, so that it is reported as written.
+    std::vector<std::string> morae;
     if (all_ascii_letters(lyric)) {
-      if (const auto kana = kana::romaji_to_kana(lyric)) text = *kana;
+      const auto kana = kana::romaji_to_kana(lyric);
+      morae = kana ? kana::split_morae(*kana) : std::vector<std::string>{lyric};
+    } else {
+      morae = kana::split_morae(lyric);
     }
-    std::vector<std::string> morae = kana::split_morae(text);
     // A sokuon that opens the lyric takes its time from the previous note, so that the syllable
     // after it still starts on this note's beat. It stays a mora if the bank has a sample for it.
     bool closed = false;  // the next syllable follows a closure, i.e. silence

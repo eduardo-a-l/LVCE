@@ -22,18 +22,36 @@ class Editor : public QPlainTextEdit {
   // their ';'. Used to show what is being sung.
   void set_sounding(std::vector<std::pair<int, int>> places);
 
+  // An error or warning at a place in the text (1-based line, column in code points).
+  struct Problem {
+    int line = 0;
+    int column = 0;
+    bool error = true;
+    QString text;
+  };
+  // Underlines them, with the message on hover. Replaces the previous set; marks follow edits.
+  void set_problems(const std::vector<Problem>& problems);
+
  protected:
   void resizeEvent(QResizeEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;  // Ctrl+wheel zooms
+  bool viewportEvent(QEvent* event) override;    // problem tooltips
 
  private:
   class Margin;
+  struct Mark {
+    QTextCursor range;
+    bool error;
+    QString text;
+  };
+  [[nodiscard]] QTextCursor statement_at(int line, int column) const;
   [[nodiscard]] int margin_width() const;
   void paint_margin(QPaintEvent* event);
   void mark_current_line();
 
   QWidget* margin_ = nullptr;
   std::vector<std::pair<int, int>> sounding_;
+  std::vector<Mark> problems_;
 };
 
 }  // namespace lvce::gui

@@ -2,10 +2,12 @@
 
 #include <algorithm>
 
+#include <QHelpEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QTextBlock>
 #include <QTextLayout>
+#include <QToolTip>
 #include <QWheelEvent>
 
 #include "theme.hpp"
@@ -92,6 +94,49 @@ void Editor::set_sounding(std::vector<std::pair<int, int>> places) {
   mark_current_line();
 }
 
+// From the place up to the ';' that ends the statement (ignoring any inside its lyric), or to the
+// end of the line. A place past the end of a line selects its last character.
+QTextCursor Editor::statement_at(int line, int column) const {
+  const QTextBlock block = document()->findBlockByNumber(line - 1);
+  if (!block.isValid() || block.text().isEmpty()) return {};
+  const QString text = block.text();
+  qsizetype from = 0;
+  for (int i = 1; i < column && from < text.size(); ++i) from += text[from].isHighSurrogate() ? 2 : 1;
+  from = std::min(from, text.size() - 1);
+  qsizetype to = from;
+  for (bool quoted = false; to < text.size(); ++to) {
+    if (text[to] == QLatin1Char('"')) quoted = !quoted;
+    else if (!quoted && text[to] == QLatin1Char(';')) break;
+  }
+  QTextCursor cursor(block);
+  cursor.setPosition(block.position() + static_cast<int>(from));
+  cursor.setPosition(block.position() + static_cast<int>(std::min(to + 1, text.size())), QTextCursor::KeepAnchor);
+  return cursor;
+}
+
+void Editor::set_problems(const std::vector<Problem>& problems) {
+  problems_.clear();
+  for (const Problem& p : problems) {
+    const QTextCursor range = statement_at(p.line, p.column);
+    if (!range.isNull()) problems_.push_back({range, p.error, p.text});
+  }
+  mark_current_line();
+}
+
+bool Editor::viewportEvent(QEvent* event) {
+  if (event->type() != QEvent::ToolTip) return QPlainTextEdit::viewportEvent(event);
+  auto* help = static_cast<QHelpEvent*>(event);
+  const int at = cursorForPosition(help->pos()).position();
+  QStringList found;
+  for (const Mark& p : problems_) {
+    if (p.range.hasSelection() && at >= p.range.selectionStart() && at <= p.range.selectionEnd()) found << p.text;
+  }
+  found.removeDuplicates();
+  if (found.isEmpty()) QToolTip::hideText();
+  else QToolTip::showText(help->globalPos(), found.join(QLatin1Char('\n')), this);
+  return true;
+}
+
 void Editor::mark_current_line() {
   QList<QTextEdit::ExtraSelection> marks;
   QTextEdit::ExtraSelection here;
@@ -101,25 +146,20 @@ void Editor::mark_current_line() {
   here.cursor.clearSelection();
   marks.append(here);
   for (const auto& [line, column] : sounding_) {
-    const QTextBlock block = document()->findBlockByNumber(line - 1);
-    if (!block.isValid()) continue;
-    const QString text = block.text();
-    qsizetype from = 0;
-    for (int i = 1; i < column && from < text.size(); ++i) from += text[from].isHighSurrogate() ? 2 : 1;
-    // Up to the ';' that ends the statement, ignoring any inside its lyric.
-    qsizetype to = from;
-    for (bool quoted = false; to < text.size(); ++to) {
-      if (text[to] == QLatin1Char('"')) quoted = !quoted;
-      else if (!quoted && text[to] == QLatin1Char(';')) break;
-    }
     QTextEdit::ExtraSelection sung;
+    sung.cursor = statement_at(line, column);
+    if (sung.cursor.isNull()) continue;
     QColor wash = theme::teal;
     wash.setAlpha(80);
     sung.format.setBackground(wash);
-    sung.cursor = QTextCursor(block);
-    sung.cursor.setPosition(block.position() + static_cast<int>(from));
-    sung.cursor.setPosition(block.position() + static_cast<int>(std::min(to + 1, text.size())), QTextCursor::KeepAnchor);
     marks.append(sung);
+  }
+  for (const Mark& p : problems_) {
+    QTextEdit::ExtraSelection under;
+    under.cursor = p.range;
+    under.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+    under.format.setUnderlineColor(p.error ? theme::coral : theme::sand);
+    marks.append(under);
   }
   setExtraSelections(marks);
   margin_->update();
