@@ -611,7 +611,25 @@ class Analyzer {
 
   void check_annotations(const Stmt& s) {
     bool has_vibrato = false;
+    std::set<std::string> given;
     for (const auto& a : s.annotations) {
+      if (a.name == "volume" || a.name == "velocity" || a.name == "flags") {
+        const bool sounding = std::holds_alternative<NoteStmt>(s.node) || std::holds_alternative<ForStmt>(s.node) ||
+                              std::holds_alternative<WhileStmt>(s.node) || std::holds_alternative<ContainerDecl>(s.node) ||
+                              std::holds_alternative<ExprStmt>(s.node);
+        if (!sounding) error("sema.misplaced-annotation", "@" + a.name + " applies to notes, calls, loops and containers", a.span);
+        if (!given.insert(a.name).second) error("sema.invalid-annotation", "@" + a.name + " is given twice", a.span);
+        if (a.args.size() != 1) error("sema.invalid-annotation", "@" + a.name + " takes exactly one value", a.span);
+        const bool text = a.name == "flags";
+        for (const auto& arg : a.args) {
+          const auto t = to_string(value(*arg));
+          const bool fits = text ? t == "string" : (t == "int" || t == "float" || t == "ratio");
+          if (!fits && t != "<error>") {
+            error("sema.invalid-annotation", "@" + a.name + (text ? " takes a string, not " : " takes a number, not ") + t, arg->span);
+          }
+        }
+        continue;
+      }
       if (a.name == "vibrato") {
         const bool sounding = std::holds_alternative<NoteStmt>(s.node) || std::holds_alternative<ForStmt>(s.node) ||
                               std::holds_alternative<WhileStmt>(s.node) || std::holds_alternative<ContainerDecl>(s.node) ||
@@ -629,7 +647,7 @@ class Analyzer {
         continue;
       }
       if (a.name != "id") {
-        warn("sema.unknown-annotation", "unknown annotation '@" + a.name + "' (known: @id, @vibrato)", a.span);
+        warn("sema.unknown-annotation", "unknown annotation '@" + a.name + "' (known: @id, @vibrato, @volume, @velocity, @flags)", a.span);
         continue;
       }
       const bool targetable = std::holds_alternative<NoteStmt>(s.node) || std::holds_alternative<RestStmt>(s.node) ||

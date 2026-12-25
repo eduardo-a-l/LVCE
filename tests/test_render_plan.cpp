@@ -551,3 +551,21 @@ TEST_CASE("plan: vibrato starts after its delay and stays within its depth", "[r
   CHECK(lowest <= -38);
   CHECK(lowest >= -40);
 }
+
+TEST_CASE("plan: volume, velocity and flags reach the request and change the key", "[render][plan][expression]") {
+  TempDir d;
+  const auto bank = make_bank(d, {{"あ", 10, 50, -20, 80, 30}});
+  auto options = opts();
+  options.flags = "B0";
+  const auto plain = plan_render(tempo120(), std::vector{ev(bank, "あ", 960, 480)}, bank, options);
+  auto e = ev(bank, "あ", 960, 480);
+  e.expression = {70, 200, "g+3"};
+  const auto plan = plan_render(tempo120(), std::vector{e}, bank, options);
+  const auto& s = plan.segments[0];
+  CHECK(s.request.volume == 70);
+  CHECK(s.request.velocity == 200);
+  CHECK(s.request.flags == "g+3");
+  CHECK_THAT(s.start_s, WithinAbs(1.0 - 0.040, 1e-9));  // velocity 200 halves the preutterance
+  CHECK(plain.segments[0].request.flags == "B0");
+  CHECK_FALSE(plain.segments[0].key == s.key);
+}

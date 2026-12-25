@@ -75,6 +75,14 @@ struct Vibrato {
   bool operator==(const Vibrato&) const = default;
 };
 
+// Per-note synthesis settings. Unset means the renderer's default.
+struct Expression {
+  std::optional<double> volume;      // 0..200, 100 = unchanged
+  std::optional<double> velocity;    // consonant velocity 0..200, 100 = as recorded; higher is shorter
+  std::optional<std::string> flags;  // resampler flags; replaces the global ones
+  bool operator==(const Expression&) const = default;
+};
+
 struct Note {
   EventIdentity identity;
   Provenance provenance;
@@ -84,6 +92,7 @@ struct Note {
   std::string lyric;
   std::optional<std::string> phonetic_hint;
   std::optional<Vibrato> vibrato;
+  Expression expression;
 };
 
 // A section of musical material placed on a track.

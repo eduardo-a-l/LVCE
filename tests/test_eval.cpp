@@ -571,3 +571,28 @@ TEST_CASE("eval: invalid @vibrato is rejected", "[lang][eval][vibrato]") {
   CHECK(bad("@vibrato @vibrato"));
   CHECK_FALSE(bad("@vibrato"));
 }
+
+TEST_CASE("eval: expression annotations are inherited and validated", "[lang][eval][expression]") {
+  const auto r = lvce::lang::compile(R"(
+    track t { @volume(80) @flags("g-5") part p {
+      note C4 1/4 "a";
+      @volume(120) @velocity(150) note C4 1/4 "a";
+      @flags("") note C4 1/4 "a";
+    } part q { note C4 1/4 "a"; } }
+  )");
+  REQUIRE_FALSE(r.has_errors());
+  const auto& n = r.project.tracks[0].parts[0].notes;
+  CHECK(n[0].expression == lvce::core::Expression{80, std::nullopt, "g-5"});
+  CHECK(n[1].expression == lvce::core::Expression{120, 150, "g-5"});
+  CHECK(n[2].expression == lvce::core::Expression{80, std::nullopt, ""});
+  CHECK(r.project.tracks[0].parts[1].notes[0].expression == lvce::core::Expression{});
+  const auto bad = [](const char* head) {
+    return lvce::lang::compile(std::string("track t { part p { ") + head + " note C4 1/4; } }").has_errors();
+  };
+  CHECK(bad("@volume(201)"));
+  CHECK(bad("@velocity"));
+  CHECK(bad("@velocity(\"x\")"));
+  CHECK(bad("@flags(5)"));
+  CHECK(bad("@flags(\"g 5\")"));
+  CHECK(bad("@volume(1) @volume(2)"));
+}

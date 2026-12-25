@@ -157,7 +157,11 @@ every note it produces; the innermost one wins and `@vibrato(0)` switches it off
 delay (at most half the note), fades in and out, and ends before a glide into the next note. Values
 may be expressions. Limits: depth 0..200 cents, rate 0.1..20 Hz, delay 0..10 s.
 
-**Annotations:** `@id("name")` and `@vibrato` are known (others warn). `@id` must have one non-empty string
+**Expression:** `@volume(v)` (0..200, default 100), `@velocity(v)` (consonant velocity, 0..200,
+default 100; higher makes consonants shorter) and `@flags("g-5")` (resampler flags, replacing
+`--flags`; their meaning depends on the resampler). Placed and inherited like `@vibrato`.
+
+**Annotations:** `@id("name")`, `@vibrato`, `@volume`, `@velocity` and `@flags` are known (others warn). `@id` must have one non-empty string
 that does not start with `~` (reserved for manual events, spec 5.2) and must be unique in the
 program; it applies to notes, rests, calls, loops and containers. Inside a loop or pattern the
 same statement runs several times; the events stay distinct because evaluation combines the name

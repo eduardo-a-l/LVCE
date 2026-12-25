@@ -6,8 +6,7 @@
 // (offset, consonant, cutoff, preutterance, overlap) and matches how OpenUtau's classic path
 // treats it, but nothing in this file has been checked against audible output yet: the tests
 // verify the geometry's internal consistency, not that it sounds right. In particular:
-//  * the consonant velocity is fixed at the default (100), so preutterance and overlap are not
-//    scaled; velocity scaling is not implemented;
+//  * a note's consonant velocity v scales preutterance and overlap by 2^((100 - v) / 100);
 //  * a real resampler returns MORE audio than requested (verified: +22 ms and +55 ms for 500 ms),
 //    so `audible_s` says how much of the output to use and the rest is dropped;
 //  * LVCE mixes segments itself instead of calling a wavtool (none was available to verify, and
