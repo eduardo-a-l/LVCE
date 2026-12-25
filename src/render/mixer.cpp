@@ -93,7 +93,7 @@ MixResult mix(std::span<const MixSegment> segments, const MixOptions& options) {
     for (std::uint64_t i = 0; i < take; ++i) {
       const std::uint64_t at = start_frame + i;
       if (at >= total_frames) break;
-      float g = linear_gain;
+      float g = linear_gain * static_cast<float>(s.gain);
       if (i < fade_in) g *= static_cast<float>(i) / static_cast<float>(fade_in);
       if (fade_out > 0 && i + fade_out >= want) {
         const std::uint64_t j = i + fade_out - want;  // 0 at the start of the fade-out

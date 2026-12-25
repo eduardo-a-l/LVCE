@@ -218,7 +218,11 @@ RenderPlan plan_render(const core::TempoMap& tempo, std::span<const phonemizer::
     r.length_ms = request_ms;
     r.consonant_ms = c.entry->oto.consonant;
     r.cutoff_ms = c.entry->oto.cutoff;
-    r.volume = e.expression.volume.value_or(100.0);
+    // The note's volume is applied by the mixer, not the resampler: straycat-rs normalizes every
+    // render to the same peak by default, which cancels its volume argument (measured). This also
+    // means a volume change needs no re-render.
+    r.volume = 100.0;
+    seg.gain = e.expression.volume.value_or(100.0) / 100.0;
     r.modulation = 0.0;
     r.tempo_bpm = tempo.bpm_at(e.start);
     // The pitch curve, in cents relative to this note, spanning the requested length. Resamplers need one: straycat-rs builds an

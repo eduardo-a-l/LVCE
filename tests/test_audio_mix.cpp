@@ -528,3 +528,20 @@ TEST_CASE("mixer: arbitrary segments never read or write out of range", "[audio]
     CHECK(all_finite);
   }
 }
+
+TEST_CASE("mixer: a segment's gain scales only that segment", "[mix][gain]") {
+  auto audio = std::make_shared<AudioBuffer>();
+  audio->sample_rate = 1000;
+  audio->channels = 1;
+  audio->samples.assign(100, 0.5F);
+  std::vector<MixSegment> parts(2);
+  parts[0].audible_s = parts[1].audible_s = 0.1;
+  parts[0].audio = parts[1].audio = audio;
+  parts[1].start_s = 0.1;
+  parts[1].gain = 0.5;
+  MixOptions options;
+  options.sample_rate = 1000;
+  const auto m = mix(parts, options);
+  CHECK(m.audio.samples[50] == 0.5F);
+  CHECK(m.audio.samples[150] == 0.25F);
+}

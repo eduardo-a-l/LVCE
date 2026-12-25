@@ -21,6 +21,7 @@ struct MixSegment {
   double audible_s = 0;  // how much of the audio to use, counted from its start
   double fade_in_s = 0;
   double fade_out_s = 0;
+  double gain = 1.0;  // linear, on top of MixOptions::gain_db
   std::shared_ptr<const AudioBuffer> audio;  // null: skipped
   std::string label;                         // for diagnostics, e.g. the alias
 };

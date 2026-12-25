@@ -552,7 +552,7 @@ TEST_CASE("plan: vibrato starts after its delay and stays within its depth", "[r
   CHECK(lowest >= -40);
 }
 
-TEST_CASE("plan: volume, velocity and flags reach the request and change the key", "[render][plan][expression]") {
+TEST_CASE("plan: velocity and flags reach the request; volume becomes mix gain", "[render][plan][expression]") {
   TempDir d;
   const auto bank = make_bank(d, {{"あ", 10, 50, -20, 80, 30}});
   auto options = opts();
@@ -562,7 +562,11 @@ TEST_CASE("plan: volume, velocity and flags reach the request and change the key
   e.expression = {70, 200, "g+3"};
   const auto plan = plan_render(tempo120(), std::vector{e}, bank, options);
   const auto& s = plan.segments[0];
-  CHECK(s.request.volume == 70);
+  CHECK(s.request.volume == 100);
+  CHECK_THAT(s.gain, WithinAbs(0.7, 1e-12));
+  auto quiet = e;
+  quiet.expression.volume = 1;
+  CHECK(plan_render(tempo120(), std::vector{quiet}, bank, options).segments[0].key == s.key);  // no re-render
   CHECK(s.request.velocity == 200);
   CHECK(s.request.flags == "g+3");
   CHECK_THAT(s.start_s, WithinAbs(1.0 - 0.040, 1e-9));  // velocity 200 halves the preutterance
