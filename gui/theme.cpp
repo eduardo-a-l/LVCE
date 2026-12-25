@@ -27,10 +27,6 @@ void apply(QApplication& app) {
   app.setPalette(p);
 
   QString css = QStringLiteral(
-      "QToolBar { background: @slate; border: 0; border-bottom: 1px solid @line; padding: 6px; spacing: 6px; }"
-      "QToolButton { color: @text; padding: 5px 14px; border: 1px solid @line; border-radius: 6px; }"
-      "QToolButton:hover { border-color: @teal; color: @mint; }"
-      "QToolButton:pressed, QToolButton:checked { background: @teal; border-color: @teal; color: @charcoal; }"
       "QMenuBar { background: @slate; } QMenuBar::item:selected { background: @line; }"
       "QMenu { background: @slate; border: 1px solid @line; }"
       "QMenu::item:selected { background: @teal; color: @charcoal; }"

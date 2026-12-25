@@ -1,0 +1,132 @@
+#include "piano_roll.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include <QMouseEvent>
+#include <QPainter>
+#include <QWheelEvent>
+
+#include "theme.hpp"
+
+namespace lvce::gui {
+namespace {
+constexpr double kKeys = 44;  // width of the note-name column
+
+bool black_key(int midi) {
+  const int pc = midi % 12;
+  return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
+}
+}  // namespace
+
+PianoRoll::PianoRoll(QWidget* parent) : QWidget(parent) { setMinimumHeight(120); }
+
+void PianoRoll::set_outline(app::Outline outline) {
+  outline_ = std::move(outline);
+  int low = 127, high = 0;
+  for (const auto& n : outline_.notes) {
+    low = std::min(low, n.midi);
+    high = std::max(high, n.midi);
+  }
+  if (outline_.notes.empty()) low = high = 67;
+  // Some room around the notes, and at least an octave and a half.
+  const int spare = std::max(4, 19 - (high - low + 1));
+  low_ = std::max(0, low - spare / 2);
+  high_ = std::min(127, high + (spare + 1) / 2);
+  clamp_scroll();
+  update();
+}
+
+void PianoRoll::set_position(double seconds, bool playing) {
+  if (seconds == position_s_ && playing == playing_) return;
+  position_s_ = seconds;
+  playing_ = playing;
+  if (playing_) {
+    const double visible = std::max(0.1, (width() - kKeys) / pixels_per_second_);
+    if (position_s_ < scroll_s_ || position_s_ > scroll_s_ + visible * 0.9) scroll_s_ = position_s_ - visible * 0.1;
+    clamp_scroll();
+  }
+  update();
+}
+
+void PianoRoll::clamp_scroll() {
+  const double end = outline_.grid.empty() ? 0.0 : outline_.grid.back().time_s;
+  scroll_s_ = std::clamp(scroll_s_, 0.0, std::max(0.0, end - 1.0));
+}
+
+double PianoRoll::x_of(double seconds) const { return kKeys + (seconds - scroll_s_) * pixels_per_second_; }
+
+QRectF PianoRoll::rect_of(const app::OutlineNote& n) const {
+  const double row = static_cast<double>(height()) / (high_ - low_ + 1);
+  return {x_of(n.start_s), (high_ - n.midi) * row + 1, std::max(3.0, (n.end_s - n.start_s) * pixels_per_second_ - 1), std::max(2.0, row - 2)};
+}
+
+void PianoRoll::paintEvent(QPaintEvent*) {
+  QPainter p(this);
+  p.fillRect(rect(), theme::charcoal);
+  const double row = static_cast<double>(height()) / (high_ - low_ + 1);
+  for (int m = low_; m <= high_; ++m) {
+    const QRectF band(0, (high_ - m) * row, width(), row);
+    if (black_key(m)) p.fillRect(band, theme::slate.darker(118));
+    if (m % 12 == 0) p.fillRect(QRectF(0, band.bottom() - 1, width(), 1), theme::line);
+  }
+  for (const auto& g : outline_.grid) {
+    const double x = x_of(g.time_s);
+    if (x >= kKeys && x <= width()) p.fillRect(QRectF(x, 0, 1, height()), g.bar ? theme::muted : theme::line);
+  }
+
+  QFont font = p.font();
+  font.setPixelSize(std::clamp(static_cast<int>(row) - 3, 8, 13));
+  p.setFont(font);
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setClipRect(QRectF(kKeys, 0, width() - kKeys, height()));
+  const QColor tracks[] = {theme::teal, theme::lilac, theme::sand};
+  for (const auto& n : outline_.notes) {
+    const QRectF r = rect_of(n);
+    if (r.right() < kKeys || r.left() > width()) continue;
+    const bool sounding = playing_ && position_s_ >= n.start_s && position_s_ < n.end_s;
+    p.setPen(Qt::NoPen);
+    p.setBrush(sounding ? theme::off_white : tracks[n.track % 3]);
+    p.drawRoundedRect(r, 3, 3);
+    p.setPen(theme::charcoal);
+    p.drawText(r.adjusted(4, -3, 0, 3), Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, QString::fromStdString(n.lyric));
+  }
+  const double head = x_of(position_s_);
+  if (head >= kKeys) p.fillRect(QRectF(head, 0, 2, height()), theme::mint);
+
+  p.setClipping(false);
+  p.fillRect(QRectF(0, 0, kKeys, height()), theme::slate);
+  p.setPen(theme::muted);
+  for (int m = low_; m <= high_; ++m) {
+    if (m % 12 != 0 && row < 13) continue;  // only the Cs when rows are small
+    if (black_key(m)) continue;
+    static const char* const names[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    p.drawText(QRectF(6, (high_ - m) * row - 3, kKeys - 8, row + 6), Qt::AlignVCenter | Qt::AlignLeft,
+               QString(names[m % 12]) + QString::number(m / 12 - 1));
+  }
+}
+
+void PianoRoll::wheelEvent(QWheelEvent* event) {
+  const double steps = (event->angleDelta().y() != 0 ? event->angleDelta().y() : event->angleDelta().x()) / 120.0;
+  if (event->modifiers() & Qt::ControlModifier) {
+    const double under = scroll_s_ + (event->position().x() - kKeys) / pixels_per_second_;
+    pixels_per_second_ = std::clamp(pixels_per_second_ * std::pow(1.2, steps), 20.0, 1200.0);
+    scroll_s_ = under - (event->position().x() - kKeys) / pixels_per_second_;
+  } else {
+    scroll_s_ -= steps * 80.0 / pixels_per_second_;
+  }
+  clamp_scroll();
+  update();
+  event->accept();
+}
+
+void PianoRoll::mousePressEvent(QMouseEvent* event) {
+  for (const auto& n : outline_.notes) {
+    if (n.line > 0 && rect_of(n).contains(event->position())) {
+      if (on_note_clicked) on_note_clicked(static_cast<int>(n.line), static_cast<int>(n.column));
+      return;
+    }
+  }
+}
+
+}  // namespace lvce::gui

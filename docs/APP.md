@@ -14,12 +14,18 @@ the system temp folder.
 | Stop | F6 |
 | Apply changes while playing | Ctrl+Return |
 | Save (also applies while playing) | Ctrl+S |
+| Loop | Ctrl+L |
+| Code text bigger / smaller / normal | Ctrl+Plus / Ctrl+Minus / Ctrl+0, or Ctrl+wheel |
+
+The piano roll shows the notes: it follows your typing, and the playing version during playback.
+Wheel scrolls it, Ctrl+wheel zooms, and clicking a note jumps to the line that wrote it. It does not
+edit notes yet.
 
 While a song plays, a version with errors or failed segments is reported and the last good one stays.
-Click a message to go to its line. Looping is the Loop button.
+Click a message to go to its line. All commands are in the menus.
 
 Code: `lvce::app::Session` (no Qt) turns source text into a clip; `gui/` holds the window, editor,
-highlighter and theme (all colours are in `gui/theme.hpp`). Qt is used under the LGPL, linked
+highlighter, piano roll, logo and theme (all colours are in `gui/theme.hpp`). Qt is used under the LGPL, linked
 dynamically; only QtCore, QtGui and QtWidgets.
 
-Not there yet: piano roll and other visual editors, projects, a playback cursor in the code.
+Not there yet: editing in the piano roll, other visual editors, projects, a playback cursor in the code.

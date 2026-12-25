@@ -96,6 +96,8 @@ Build Session::build(const std::string& source, const std::string& file_name, st
     return out;
   }
 
+  out.outline = outline_of(song.project);
+
   auto result = render::render_project(song.project, impl_->bank, *impl_->resampler, impl_->cache, impl_->options, stop);
   for (const auto& d : result.diagnostics) {
     const auto severity = d.severity == render::SongDiagnostic::Severity::Error     ? Message::Severity::Error

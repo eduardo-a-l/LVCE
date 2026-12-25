@@ -1,9 +1,12 @@
 #include "editor.hpp"
 
+#include <algorithm>
+
 #include <QPaintEvent>
 #include <QPainter>
 #include <QTextBlock>
 #include <QTextLayout>
+#include <QWheelEvent>
 
 #include "theme.hpp"
 
@@ -28,6 +31,27 @@ Editor::Editor(QWidget* parent) : QPlainTextEdit(parent), margin_(new Margin(thi
   });
   connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] { mark_current_line(); });
   mark_current_line();
+}
+
+void Editor::set_text_size(int points) {
+  QFont f = font();
+  f.setPointSize(std::clamp(points, 7, 40));
+  setFont(f);
+  setTabStopDistance(2 * QFontMetricsF(f).horizontalAdvance(QLatin1Char(' ')));
+  setViewportMargins(margin_width(), 0, 0, 0);
+  const QRect r = contentsRect();
+  margin_->setGeometry(r.left(), r.top(), margin_width(), r.height());
+  margin_->update();
+  if (on_text_size_changed) on_text_size_changed();
+}
+
+void Editor::wheelEvent(QWheelEvent* event) {
+  if (event->modifiers() & Qt::ControlModifier) {
+    if (event->angleDelta().y() != 0) zoom(event->angleDelta().y() > 0 ? 1 : -1);
+    event->accept();
+    return;
+  }
+  QPlainTextEdit::wheelEvent(event);
 }
 
 int Editor::margin_width() const {
