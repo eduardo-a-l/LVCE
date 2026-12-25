@@ -39,7 +39,8 @@ class Player {
   void stop() noexcept;  // pause and return to the beginning
   void seek(std::uint64_t frame) noexcept;
   // Loops [start, end) when playback reaches `end`. An empty or reversed range turns looping off.
-  // Frames are limited to 32 bits (27 hours at 44.1 kHz). The wrap itself is not faded.
+  // Frames are limited to 32 bits (27 hours at 44.1 kHz). The wrap itself is not faded. Setting a
+  // loop after playback has finished does not restart it.
   void set_loop(std::uint64_t start, std::uint64_t end) noexcept;
 
   [[nodiscard]] bool playing() const noexcept;

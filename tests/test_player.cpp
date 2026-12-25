@@ -204,3 +204,25 @@ TEST_CASE("swap_clip does not hang when the device stops calling back", "[live]"
   CHECK(waits == 3);
   CHECK(p.playing());
 }
+
+TEST_CASE("Turning the loop on after the end does not restart playback", "[audio][player]") {
+  auto clip = std::make_shared<lvce::audio::Clip>();
+  clip->samples.assign(100, 0.5F);
+  lvce::audio::Player player(1);
+  player.set_clip(clip);
+  player.play();
+  std::vector<float> out(64);
+  for (int i = 0; i < 4; ++i) player.process(out.data(), 64, 1);
+  REQUIRE(player.finished());
+  player.set_loop(0, clip->frames());
+  for (int i = 0; i < 4; ++i) {
+    player.process(out.data(), 64, 1);
+    CHECK(out == std::vector<float>(64, 0.0F));
+  }
+  CHECK(player.finished());
+  CHECK_FALSE(player.playing());
+  player.play();  // starts over, now looping
+  for (int i = 0; i < 4; ++i) player.process(out.data(), 64, 1);
+  CHECK(player.playing());
+  CHECK(out.back() == 0.5F);
+}
