@@ -39,6 +39,9 @@ struct Build {
   Outline outline;  // empty if the source has errors
 };
 
+// Writes a clip as a 16-bit WAV file.
+[[nodiscard]] std::expected<void, std::string> export_wav(const audio::Clip& clip, const std::filesystem::path& path);
+
 class Session {
  public:
   static constexpr std::uint32_t kSampleRate = 44100;

@@ -1,5 +1,7 @@
 #pragma once
 #include <functional>
+#include <utility>
+#include <vector>
 
 #include <QPlainTextEdit>
 
@@ -16,6 +18,10 @@ class Editor : public QPlainTextEdit {
   void zoom(int steps) { set_text_size(text_size() + steps); }
   std::function<void()> on_text_size_changed;
 
+  // Marks the statements starting at these places (1-based line, column in code points), up to
+  // their ';'. Used to show what is being sung.
+  void set_sounding(std::vector<std::pair<int, int>> places);
+
  protected:
   void resizeEvent(QResizeEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;  // Ctrl+wheel zooms
@@ -27,6 +33,7 @@ class Editor : public QPlainTextEdit {
   void mark_current_line();
 
   QWidget* margin_ = nullptr;
+  std::vector<std::pair<int, int>> sounding_;
 };
 
 }  // namespace lvce::gui

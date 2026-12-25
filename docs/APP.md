@@ -15,11 +15,16 @@ the system temp folder.
 | Apply changes while playing | Ctrl+Return |
 | Save (also applies while playing) | Ctrl+S |
 | Loop | Ctrl+L |
+| Export WAV | Ctrl+E |
 | Code text bigger / smaller / normal | Ctrl+Plus / Ctrl+Minus / Ctrl+0, or Ctrl+wheel |
 
 The piano roll shows the notes: it follows your typing, and the playing version during playback.
 Wheel scrolls it, Ctrl+wheel zooms, and clicking a note jumps to the line that wrote it. It does not
-edit notes yet.
+edit notes yet. Click beside the notes to move to that beat: playback jumps there, or, when stopped,
+Play starts there (Stop returns to the beginning).
+
+While playing, the statement of the note being sung is highlighted in the code (until you change the
+text). The last opened or saved song is reopened at start.
 
 While a song plays, a version with errors or failed segments is reported and the last good one stays.
 Click a message to go to its line. All commands are in the menus.
