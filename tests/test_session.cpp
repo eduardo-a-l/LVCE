@@ -31,6 +31,9 @@ TEST_CASE("Session builds audio from source, reuses the cache and reports errors
   CHECK(first.complete);
   CHECK(first.rendered == 1);
   CHECK(first.zero > 0);
+  REQUIRE(first.outline.notes.size() == 1);
+  CHECK(first.outline.notes[0].midi == 60);
+  CHECK(first.outline.notes[0].line == 1);
   const auto second = (*session)->build(song, "s.lvce");
   CHECK(second.cached == 1);
 
@@ -39,4 +42,18 @@ TEST_CASE("Session builds audio from source, reuses the cache and reports errors
   REQUIRE_FALSE(broken.messages.empty());
   CHECK(broken.messages[0].line >= 2);
   fs::remove_all(root);
+}
+
+TEST_CASE("Outline lists notes in seconds with a beat grid to the end of the bar", "[app][outline]") {
+  lvce::app::Outline o;
+  REQUIRE(lvce::app::outline_of_source("tempo 120; track t { part p { note C4 1/4; rest 1/4; note E4 3/4 \"a\"; } }", o));
+  REQUIRE(o.notes.size() == 2);
+  CHECK(o.notes[1].start_s == 1.0);
+  CHECK(o.notes[1].end_s == 2.5);
+  CHECK(o.notes[1].lyric == "a");
+  REQUIRE(o.grid.size() == 9);  // two bars of 4/4 and the closing line
+  CHECK(o.grid[4].bar);
+  CHECK(o.grid.back().time_s == 4.0);
+  CHECK_FALSE(lvce::app::outline_of_source("track {", o));
+  CHECK(o.notes.size() == 2);
 }

@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFontDatabase>
+#include <QIcon>
 #include <QLabel>
 #include <QListWidget>
 #include <QMainWindow>
@@ -24,7 +25,6 @@
 #include <QStyleHints>
 #include <QTextBlock>
 #include <QTimer>
-#include <QToolBar>
 #include <QCloseEvent>
 
 #include <lvce/app/session.hpp>
@@ -33,6 +33,7 @@
 
 #include "editor.hpp"
 #include "highlighter.hpp"
+#include "piano_roll.hpp"
 #include "theme.hpp"
 
 namespace {
@@ -54,25 +55,32 @@ class MainWindow : public QMainWindow {
     editor_ = new lvce::gui::Editor;
     QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     font.setPointSize(font.pointSize() + 1);
+    default_text_size_ = font.pointSize();
     editor_->setFont(font);
     editor_->setLineWrapMode(QPlainTextEdit::NoWrap);
-    editor_->setTabStopDistance(2 * editor_->fontMetrics().horizontalAdvance(' '));
+    editor_->set_text_size(QSettings().value("text_size", default_text_size_).toInt());
+    editor_->on_text_size_changed = [this] { QSettings().setValue("text_size", editor_->text_size()); };
     new lvce::gui::Highlighter(editor_->document());
     messages_ = new QListWidget;
     auto* split = new QSplitter(Qt::Vertical);
+    roll_ = new lvce::gui::PianoRoll;
+    roll_->on_note_clicked = [this](int line, int column) { jump(line, column); };
     split->addWidget(editor_);
+    split->addWidget(roll_);
     split->addWidget(messages_);
-    split->setStretchFactor(0, 4);
-    split->setStretchFactor(1, 1);
+    split->setStretchFactor(0, 5);
+    split->setStretchFactor(1, 3);
+    split->setStretchFactor(2, 1);
+    split->setSizes({360, 220, 90});
+    messages_->hide();  // shown when there is something to say
     setCentralWidget(split);
     time_ = new QLabel;
     statusBar()->addPermanentWidget(time_);
 
     auto* file = menuBar()->addMenu("&File");
     auto* song = menuBar()->addMenu("&Song");
+    auto* view = menuBar()->addMenu("&View");
     auto* settings = menuBar()->addMenu("S&ettings");
-    auto* bar = addToolBar("Transport");
-    bar->setMovable(false);
     const auto add = [this](QMenu* menu, const QString& text, const QKeySequence& keys, auto slot) {
       auto* a = menu->addAction(text);
       a->setShortcut(keys);
@@ -83,15 +91,19 @@ class MainWindow : public QMainWindow {
     add(file, "&Save", QKeySequence::Save, [this] { if (save() && playing_) apply(); });
     add(file, "Save &As…", QKeySequence::SaveAs, [this] { save_as(); });
     add(file, "&Quit", QKeySequence::Quit, [this] { close(); });
-    bar->addAction(add(song, "&Play", Qt::Key_F5, [this] { play(); }));
-    bar->addAction(add(song, "S&top", Qt::Key_F6, [this] { stop(); }));
-    bar->addAction(add(song, "&Apply changes", Qt::CTRL | Qt::Key_Return, [this] { apply(); }));
+    add(song, "&Play", Qt::Key_F5, [this] { play(); });
+    add(song, "S&top", Qt::Key_F6, [this] { stop(); });
+    add(song, "&Apply changes", Qt::CTRL | Qt::Key_Return, [this] { apply(); });
     loop_ = song->addAction("&Loop");
     loop_->setCheckable(true);
     connect(loop_, &QAction::toggled, this, [this](bool on) {
       if (current_) player_.set_loop(0, on ? current_->frames() : 0);
     });
-    bar->addAction(loop_);
+    loop_->setShortcut(Qt::CTRL | Qt::Key_L);
+    add(view, "Zoom &in", {}, [this] { editor_->zoom(1); })
+        ->setShortcuts({QKeySequence::ZoomIn, QKeySequence(Qt::CTRL | Qt::Key_Equal)});
+    add(view, "Zoom &out", QKeySequence::ZoomOut, [this] { editor_->zoom(-1); });
+    add(view, "&Normal size", Qt::CTRL | Qt::Key_0, [this] { editor_->set_text_size(default_text_size_); });
     add(settings, "Choose &voicebank folder…", {}, [this] { choose("bank", true, "Voicebank folder"); });
     add(settings, "Choose &resampler…", {}, [this] { choose("resampler", false, "Resampler program"); });
     add(settings, "Use the built-in &tone instead", {}, [this] { set_setting("resampler", {}); });
@@ -102,7 +114,14 @@ class MainWindow : public QMainWindow {
     connect(editor_->document(), &QTextDocument::modificationChanged, this, &QWidget::setWindowModified);
     auto* tick = new QTimer(this);
     connect(tick, &QTimer::timeout, this, [this] { update_time(); });
-    tick->start(100);
+    tick->start(30);
+
+    // The piano roll follows typing; while a song plays it shows what is playing instead.
+    auto* typed = new QTimer(this);
+    typed->setSingleShot(true);
+    typed->setInterval(400);
+    connect(editor_, &QPlainTextEdit::textChanged, typed, [typed] { typed->start(); });
+    connect(typed, &QTimer::timeout, this, [this] { preview(); });
 
     editor_->setPlainText(QString::fromUtf8(kExample));
     editor_->document()->setModified(false);
@@ -127,6 +146,7 @@ class MainWindow : public QMainWindow {
     editor_->setPlainText(QString::fromUtf8(f.readAll()));
     editor_->document()->setModified(false);
     set_path(path);
+    preview();
     return true;
   }
 
@@ -200,6 +220,13 @@ class MainWindow : public QMainWindow {
   void report(const QString& text) {
     messages_->clear();
     messages_->addItem(text);
+    messages_->show();
+  }
+
+  void preview() {
+    if (playing_) return;
+    lvce::app::Outline outline;
+    if (lvce::app::outline_of_source(editor_->toPlainText().toStdString(), outline)) roll_->set_outline(std::move(outline));
   }
 
   void apply() {
@@ -249,6 +276,8 @@ class MainWindow : public QMainWindow {
       item->setData(Qt::UserRole, m.line);
       item->setData(Qt::UserRole + 1, m.column);
     }
+    messages_->setVisible(messages_->count() > 0);
+    if (!build.outline.notes.empty() && (!playing_ || build.complete)) roll_->set_outline(build.outline);
     // While something plays, a version with holes does not replace the last good one.
     if (build.clip && (build.complete || !playing_)) {
       if (playing_) {
@@ -317,24 +346,29 @@ class MainWindow : public QMainWindow {
     player_.collect();
     if (playing_ && player_.finished()) playing_ = false;
     const double s = (static_cast<double>(player_.position()) - static_cast<double>(zero_)) / lvce::app::Session::kSampleRate;
-    time_->setText(QString("%1 %2 s").arg(playing_ ? "▶" : "■").arg(std::max(0.0, s), 0, 'f', 1));
+    time_->setText(QString("%1 %2 s%3").arg(playing_ ? "▶" : "■").arg(std::max(0.0, s), 0, 'f', 1).arg(loop_->isChecked() ? "  ·  loop" : ""));
+    roll_->set_position(std::max(0.0, s), playing_);
   }
   void jump(const QListWidgetItem* item) {
-    const int line = item->data(Qt::UserRole).toInt();
+    jump(item->data(Qt::UserRole).toInt(), item->data(Qt::UserRole + 1).toInt());
+  }
+  void jump(int line, int column_1based) {
     if (line <= 0) return;
     const auto block = editor_->document()->findBlockByNumber(line - 1);
     if (!block.isValid()) return;
     QTextCursor c(block);
     // Columns count code points; the cursor counts UTF-16 units.
     const auto points = block.text().toUcs4();
-    const int column = std::clamp(item->data(Qt::UserRole + 1).toInt() - 1, 0, static_cast<int>(points.size()));
+    const int column = std::clamp(column_1based - 1, 0, static_cast<int>(points.size()));
     c.setPosition(block.position() + static_cast<int>(QString::fromUcs4(reinterpret_cast<const char32_t*>(points.constData()), column).size()));
     editor_->setTextCursor(c);
     editor_->setFocus();
   }
 
-  QPlainTextEdit* editor_ = nullptr;
+  lvce::gui::Editor* editor_ = nullptr;
   QListWidget* messages_ = nullptr;
+  lvce::gui::PianoRoll* roll_ = nullptr;
+  int default_text_size_ = 10;
   QLabel* time_ = nullptr;
   QAction* loop_ = nullptr;
   QString path_;
@@ -359,6 +393,7 @@ int main(int argc, char** argv) {
   QApplication app(argc, argv);
   QApplication::setOrganizationName("LVCE");
   QApplication::setApplicationName("LVCE");
+  QApplication::setWindowIcon(QIcon(":/logo.png"));
   lvce::gui::theme::apply(app);
   MainWindow window;
   window.show();

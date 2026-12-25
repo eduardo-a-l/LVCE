@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include <lvce/app/outline.hpp>
 #include <lvce/audio/player.hpp>
 
 namespace lvce::app {
@@ -35,6 +36,7 @@ struct Build {
   std::size_t rendered = 0;
   std::size_t cached = 0;
   std::vector<Message> messages;
+  Outline outline;  // empty if the source has errors
 };
 
 class Session {
