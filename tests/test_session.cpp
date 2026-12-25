@@ -34,6 +34,9 @@ TEST_CASE("Session builds audio from source, reuses the cache and reports errors
   REQUIRE(first.outline.notes.size() == 1);
   CHECK(first.outline.notes[0].midi == 60);
   CHECK(first.outline.notes[0].line == 1);
+  REQUIRE(lvce::app::export_wav(*first.clip, root / "out.wav"));
+  CHECK(fs::file_size(root / "out.wav") == 44 + first.clip->samples.size() * 2);
+  CHECK_FALSE(lvce::app::export_wav(*first.clip, root / "out.wav" / "under-a-file.wav"));
   const auto second = (*session)->build(song, "s.lvce");
   CHECK(second.cached == 1);
 

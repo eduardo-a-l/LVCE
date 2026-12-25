@@ -16,6 +16,7 @@ class PianoRoll : public QWidget {
   void set_outline(app::Outline outline);
   void set_position(double seconds, bool playing);  // follows the position while playing
   std::function<void(int line, int column)> on_note_clicked;
+  std::function<void(double seconds)> on_seek;  // a click beside the notes: the beat at or before it
 
  protected:
   void paintEvent(QPaintEvent* event) override;

@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFontDatabase>
 #include <QIcon>
 #include <QLabel>
@@ -65,6 +66,7 @@ class MainWindow : public QMainWindow {
     auto* split = new QSplitter(Qt::Vertical);
     roll_ = new lvce::gui::PianoRoll;
     roll_->on_note_clicked = [this](int line, int column) { jump(line, column); };
+    roll_->on_seek = [this](double seconds) { seek(seconds); };
     split->addWidget(editor_);
     split->addWidget(roll_);
     split->addWidget(messages_);
@@ -90,6 +92,7 @@ class MainWindow : public QMainWindow {
     add(file, "&Open…", QKeySequence::Open, [this] { open_dialog(); });
     add(file, "&Save", QKeySequence::Save, [this] { if (save() && playing_) apply(); });
     add(file, "Save &As…", QKeySequence::SaveAs, [this] { save_as(); });
+    add(file, "&Export WAV…", Qt::CTRL | Qt::Key_E, [this] { export_dialog(); });
     add(file, "&Quit", QKeySequence::Quit, [this] { close(); });
     add(song, "&Play", Qt::Key_F5, [this] { play(); });
     add(song, "S&top", Qt::Key_F6, [this] { stop(); });
@@ -146,8 +149,15 @@ class MainWindow : public QMainWindow {
     editor_->setPlainText(QString::fromUtf8(f.readAll()));
     editor_->document()->setModified(false);
     set_path(path);
+    start_at_ = 0;
+    if (!smoke_) QSettings().setValue("last_file", path);
     preview();
     return true;
+  }
+
+  void load_last() {
+    const QString path = QSettings().value("last_file").toString();
+    if (!path.isEmpty() && QFile::exists(path)) load(path);
   }
 
   // Test support: save a picture of the window once the smoke build is done.
@@ -200,7 +210,29 @@ class MainWindow : public QMainWindow {
       return false;
     }
     editor_->document()->setModified(false);
+    QSettings().setValue("last_file", path_);
     return true;
+  }
+  void export_dialog() {
+    const QString suggested = path_.isEmpty() ? QString("song.wav") : QFileInfo(path_).path() + "/" + QFileInfo(path_).completeBaseName() + ".wav";
+    const auto path = QFileDialog::getSaveFileName(this, "Export WAV", suggested, "WAV audio (*.wav)");
+    if (path.isEmpty()) return;
+    export_to_ = path;
+    apply();  // export what is in the editor now; unchanged notes come from the cache
+  }
+  void write_export(const lvce::app::Build& build) {
+    const QString path = std::exchange(export_to_, {});
+    if (!build.clip || !build.complete) {
+      report_more("not exported: the song could not be rendered completely");
+      return;
+    }
+    const auto written = lvce::app::export_wav(*build.clip, to_path(path));
+    if (written) statusBar()->showMessage("Exported " + QDir::toNativeSeparators(path), 8000);
+    else report_more("cannot export: " + QString::fromStdString(written.error()));
+  }
+  void report_more(const QString& text) {
+    messages_->addItem(text);
+    messages_->show();
   }
 
   // ---- settings ---------------------------------------------------------------------------
@@ -246,12 +278,15 @@ class MainWindow : public QMainWindow {
       if (!opened) {
         report(QString::fromStdString(opened.error()) + " (see the Settings menu)");
         want_play_ = false;
+        export_to_.clear();
         if (smoke_) QApplication::exit(1);
         return;
       }
       session_ = std::move(*opened);
     }
     busy_ = true;
+    building_revision_ = editor_->document()->revision();
+    building_export_ = !export_to_.isEmpty();
     statusBar()->showMessage("Rendering…");
     worker_ = std::jthread([this, session = session_, source = editor_->toPlainText().toStdString(),
                             name = path_.toStdString()](std::stop_token stop) {
@@ -284,11 +319,14 @@ class MainWindow : public QMainWindow {
         lvce::audio::swap_clip(player_, build.clip, {zero_, build.zero, loop_->isChecked()},
                                [] { std::this_thread::sleep_for(std::chrono::milliseconds(2)); });
       } else {
-        player_.stop();  // a new start is from the beginning, also after the last one ran to the end
+        player_.stop();  // forget where the last one ended
         player_.set_clip(build.clip);
+        if (start_at_ > 0) player_.seek(build.zero + static_cast<std::uint64_t>(start_at_ * lvce::app::Session::kSampleRate));
         player_.set_loop(0, loop_->isChecked() ? build.clip->frames() : 0);
       }
       current_ = build.clip;
+      playing_revision_ = building_revision_;
+      playing_notes_ = build.outline.notes;
       zero_ = build.zero;
       statusBar()->showMessage(QString("Ready: %1 rendered, %2 from cache").arg(build.rendered).arg(build.cached), 5000);
       if (want_play_) start();
@@ -296,13 +334,14 @@ class MainWindow : public QMainWindow {
       statusBar()->showMessage(playing_ ? "Still playing the last good version" : "Nothing to play", 5000);
       want_play_ = false;
     }
+    if (building_export_) write_export(build);
     if (smoke_) {
       std::printf("frames=%llu complete=%d messages=%zu\n",
                   static_cast<unsigned long long>(build.clip ? build.clip->frames() : 0), build.complete ? 1 : 0, build.messages.size());
       if (!picture.isEmpty()) grab().save(picture);
       QApplication::exit(build.clip && build.complete ? 0 : 1);
     }
-    if (std::exchange(again_, false)) apply();
+    if (std::exchange(again_, false) || (!building_export_ && !export_to_.isEmpty())) apply();
   }
 
   // ---- transport --------------------------------------------------------------------------
@@ -319,7 +358,13 @@ class MainWindow : public QMainWindow {
   void stop() {
     want_play_ = false;
     playing_ = false;
+    start_at_ = 0;
     player_.stop();
+  }
+  // While playing, jumps there; otherwise Play starts there.
+  void seek(double seconds) {
+    if (playing_) player_.seek(zero_ + static_cast<std::uint64_t>(seconds * lvce::app::Session::kSampleRate));
+    else start_at_ = seconds;
   }
   bool open_device() {
     if (device_) return true;
@@ -345,7 +390,18 @@ class MainWindow : public QMainWindow {
   void update_time() {
     player_.collect();
     if (playing_ && player_.finished()) playing_ = false;
-    const double s = (static_cast<double>(player_.position()) - static_cast<double>(zero_)) / lvce::app::Session::kSampleRate;
+    const double s = playing_ ? (static_cast<double>(player_.position()) - static_cast<double>(zero_)) / lvce::app::Session::kSampleRate : start_at_;
+    // Lines only match the audio while the text is what was rendered.
+    std::vector<std::pair<int, int>> sounding;
+    if (playing_ && editor_->document()->revision() == playing_revision_) {
+      for (const auto& n : playing_notes_) {
+        const std::pair<int, int> place{static_cast<int>(n.line), static_cast<int>(n.column)};
+        if (n.line > 0 && s >= n.start_s && s < n.end_s && std::find(sounding.begin(), sounding.end(), place) == sounding.end()) {
+          sounding.push_back(place);
+        }
+      }
+    }
+    editor_->set_sounding(std::move(sounding));
     time_->setText(QString("%1 %2 s%3").arg(playing_ ? "▶" : "■").arg(std::max(0.0, s), 0, 'f', 1).arg(loop_->isChecked() ? "  ·  loop" : ""));
     roll_->set_position(std::max(0.0, s), playing_);
   }
@@ -373,6 +429,12 @@ class MainWindow : public QMainWindow {
   QAction* loop_ = nullptr;
   QString path_;
   QString settings_override_bank_;
+  QString export_to_;  // set while an export waits for its build
+  bool building_export_ = false;
+  int building_revision_ = 0;
+  int playing_revision_ = -1;
+  std::vector<lvce::app::OutlineNote> playing_notes_;
+  double start_at_ = 0;  // where Play starts, in seconds of musical time
 
   std::shared_ptr<lvce::app::Session> session_;
   lvce::audio::Player player_;
@@ -403,6 +465,8 @@ int main(int argc, char** argv) {
     QTimer::singleShot(0, &window, [&] { window.smoke(args[2]); });
   } else if (args.size() > 1) {
     window.load(args[1]);
+  } else {
+    window.load_last();
   }
   return app.exec();
 }

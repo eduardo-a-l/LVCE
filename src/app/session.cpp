@@ -5,6 +5,7 @@
 #include <utility>
 
 #include <lvce/lang/compile.hpp>
+#include <lvce/render/audio_io.hpp>
 #include <lvce/render/external_tools.hpp>
 #include <lvce/render/render_project.hpp>
 #include <lvce/render/sample_staging.hpp>
@@ -35,6 +36,14 @@ std::string tool_identity(const fs::path& exe) {
          std::to_string(static_cast<long long>(mtime.time_since_epoch().count()));
 }
 }  // namespace
+
+std::expected<void, std::string> export_wav(const audio::Clip& clip, const fs::path& path) {
+  render::AudioBuffer audio;
+  audio.sample_rate = Session::kSampleRate;
+  audio.channels = static_cast<decltype(audio.channels)>(clip.channels);
+  audio.samples.assign(clip.samples.begin(), clip.samples.end());
+  return render::write_wav_file(path, audio, render::WavSampleFormat::Pcm16);
+}
 
 Session::Session(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Session::~Session() = default;

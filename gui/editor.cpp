@@ -86,13 +86,42 @@ void Editor::paint_margin(QPaintEvent* event) {
   }
 }
 
+void Editor::set_sounding(std::vector<std::pair<int, int>> places) {
+  if (places == sounding_) return;
+  sounding_ = std::move(places);
+  mark_current_line();
+}
+
 void Editor::mark_current_line() {
+  QList<QTextEdit::ExtraSelection> marks;
   QTextEdit::ExtraSelection here;
   here.format.setBackground(theme::slate);
   here.format.setProperty(QTextFormat::FullWidthSelection, true);
   here.cursor = textCursor();
   here.cursor.clearSelection();
-  setExtraSelections({here});
+  marks.append(here);
+  for (const auto& [line, column] : sounding_) {
+    const QTextBlock block = document()->findBlockByNumber(line - 1);
+    if (!block.isValid()) continue;
+    const QString text = block.text();
+    qsizetype from = 0;
+    for (int i = 1; i < column && from < text.size(); ++i) from += text[from].isHighSurrogate() ? 2 : 1;
+    // Up to the ';' that ends the statement, ignoring any inside its lyric.
+    qsizetype to = from;
+    for (bool quoted = false; to < text.size(); ++to) {
+      if (text[to] == QLatin1Char('"')) quoted = !quoted;
+      else if (!quoted && text[to] == QLatin1Char(';')) break;
+    }
+    QTextEdit::ExtraSelection sung;
+    QColor wash = theme::teal;
+    wash.setAlpha(80);
+    sung.format.setBackground(wash);
+    sung.cursor = QTextCursor(block);
+    sung.cursor.setPosition(block.position() + static_cast<int>(from));
+    sung.cursor.setPosition(block.position() + static_cast<int>(std::min(to + 1, text.size())), QTextCursor::KeepAnchor);
+    marks.append(sung);
+  }
+  setExtraSelections(marks);
   margin_->update();
 }
 

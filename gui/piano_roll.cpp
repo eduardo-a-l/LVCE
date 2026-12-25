@@ -127,6 +127,13 @@ void PianoRoll::mousePressEvent(QMouseEvent* event) {
       return;
     }
   }
+  if (event->button() != Qt::LeftButton || event->position().x() < kKeys || !on_seek) return;
+  const double time = scroll_s_ + (event->position().x() - kKeys) / pixels_per_second_;
+  double beat = 0;
+  for (const auto& g : outline_.grid) {
+    if (g.time_s <= time) beat = g.time_s;
+  }
+  on_seek(beat);
 }
 
 }  // namespace lvce::gui
