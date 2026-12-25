@@ -1,0 +1,118 @@
+#include <lvce/app/session.hpp>
+
+#include <chrono>
+#include <system_error>
+#include <utility>
+
+#include <lvce/lang/compile.hpp>
+#include <lvce/render/external_tools.hpp>
+#include <lvce/render/render_project.hpp>
+#include <lvce/render/sample_staging.hpp>
+#include <lvce/render/tone_resampler.hpp>
+#include <lvce/voicebank/loader.hpp>
+
+namespace lvce::app {
+namespace fs = std::filesystem;
+
+struct Session::Impl {
+  voicebank::Voicebank bank;
+  std::unique_ptr<render::Resampler> resampler;
+  render::RenderCache cache;
+  render::SongRenderOptions options;
+};
+
+namespace {
+std::string utf8(const fs::path& p) {
+  const auto u = p.u8string();
+  return std::string(u.begin(), u.end());
+}
+// Cache identity of an external tool: a replaced program must not reuse old renders.
+std::string tool_identity(const fs::path& exe) {
+  std::error_code ec;
+  const auto size = fs::file_size(exe, ec);
+  const auto mtime = fs::last_write_time(exe, ec);
+  return utf8(exe.filename()) + "|" + std::to_string(ec ? 0 : size) + "|" +
+         std::to_string(static_cast<long long>(mtime.time_since_epoch().count()));
+}
+}  // namespace
+
+Session::Session(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+Session::~Session() = default;
+
+std::expected<std::unique_ptr<Session>, std::string> Session::open(const SessionSettings& settings) {
+  std::error_code ec;
+  if (settings.bank.empty() || !fs::is_directory(settings.bank, ec)) {
+    return std::unexpected("choose a voicebank folder (there is none at '" + utf8(settings.bank) + "')");
+  }
+  auto bank = voicebank::load_voicebank(settings.bank);
+  if (!bank) return std::unexpected("cannot load the voicebank: " + bank.error());
+
+  const fs::path work = settings.work_dir.empty() ? fs::temp_directory_path(ec) / "lvce-cache" : settings.work_dir;
+  std::unique_ptr<render::Resampler> resampler;
+  std::string identity;
+  if (settings.resampler.empty()) {
+    resampler = std::make_unique<render::ToneResampler>(kSampleRate);
+    identity = "tone/" + std::to_string(kSampleRate);
+  } else {
+    if (!fs::is_regular_file(settings.resampler, ec)) {
+      return std::unexpected("there is no resampler at '" + utf8(settings.resampler) + "'");
+    }
+    render::ExternalToolConfig cfg;
+    cfg.executable = settings.resampler;
+    cfg.timeout = std::chrono::seconds(30);
+    const fs::path stage = work / "stage";
+    if (render::SampleStaging::is_ascii_path(stage)) cfg.staging = std::make_shared<render::SampleStaging>(stage);
+    identity = tool_identity(cfg.executable);
+    resampler = std::make_unique<render::ExternalResampler>(std::move(cfg));
+  }
+
+  auto impl = std::unique_ptr<Impl>(
+      new Impl{std::move(*bank), std::move(resampler), render::RenderCache(render::CacheConfig{work}), {}});
+  impl->options.plan.sample_rate = static_cast<int>(kSampleRate);
+  impl->options.plan.resampler_id = identity;
+  impl->options.mix.sample_rate = kSampleRate;
+  return std::unique_ptr<Session>(new Session(std::move(impl)));
+}
+
+Build Session::build(const std::string& source, const std::string& file_name, std::stop_token stop) {
+  Build out;
+  lang::EvalOptions eval;
+  eval.file = file_name;
+  eval.stop = stop;
+  const auto song = lang::compile(source, eval);
+  for (const auto& d : song.diagnostics) {
+    Message m;
+    m.severity = d.severity == lang::Severity::Error     ? Message::Severity::Error
+                 : d.severity == lang::Severity::Warning ? Message::Severity::Warning
+                                                         : Message::Severity::Note;
+    m.text = d.message;
+    m.line = d.span.line;
+    m.column = d.span.column;
+    out.messages.push_back(std::move(m));
+  }
+  if (song.has_errors() || stop.stop_requested()) return out;
+  if (song.project.tracks.empty()) {
+    out.messages.push_back({Message::Severity::Error, "the song has no tracks"});
+    return out;
+  }
+
+  auto result = render::render_project(song.project, impl_->bank, *impl_->resampler, impl_->cache, impl_->options, stop);
+  for (const auto& d : result.diagnostics) {
+    const auto severity = d.severity == render::SongDiagnostic::Severity::Error     ? Message::Severity::Error
+                          : d.severity == render::SongDiagnostic::Severity::Warning ? Message::Severity::Warning
+                                                                                    : Message::Severity::Note;
+    out.messages.push_back({severity, d.message});
+  }
+  out.rendered = result.rendered;
+  out.cached = result.cached;
+  out.complete = result.complete();
+  if (result.audio.frames() == 0) return out;
+  auto clip = std::make_shared<audio::Clip>();
+  clip->channels = result.audio.channels;
+  clip->samples.assign(result.audio.samples.begin(), result.audio.samples.end());
+  out.clip = std::move(clip);
+  out.zero = static_cast<std::uint64_t>(result.pre_roll_s * result.audio.sample_rate + 0.5);
+  return out;
+}
+
+}  // namespace lvce::app
