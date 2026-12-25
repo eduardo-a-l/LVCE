@@ -57,6 +57,16 @@ class Run {
       if (const auto kana = kana::romaji_to_kana(lyric)) text = *kana;
     }
     std::vector<std::string> morae = kana::split_morae(text);
+    // A sokuon that opens the lyric takes its time from the previous note, so that the syllable
+    // after it still starts on this note's beat. It stays a mora if the bank has a sample for it.
+    bool closed = false;  // the next syllable follows a closure, i.e. silence
+    std::size_t leading = 0;
+    while (leading < morae.size() && kana::is_sokuon(morae[leading]) && !resolve(morae[leading], n.midi_note, false)) ++leading;
+    if (leading > 0 && leading < morae.size()) {
+      if (legato) close_previous(n.start.value);
+      morae.erase(morae.begin(), morae.begin() + static_cast<std::ptrdiff_t>(leading));
+      closed = true;
+    }
     if (morae.empty()) return;
     const auto total = n.duration.value;
     if (static_cast<std::int64_t>(morae.size()) > total) {
@@ -76,8 +86,15 @@ class Run {
         }
         symbol = *v;
       }
-      const bool joined = legato || i > 0;
+      const bool joined = !closed && (legato || i > 0);
+      closed = false;
       const auto r = resolve(symbol, n.midi_note, !joined);
+      if (!r && kana::is_sokuon(symbol)) {  // silent for its share of the note
+        last_symbol_.reset();
+        sounding_end_.reset();
+        closed = true;
+        continue;
+      }
       emit(n, static_cast<std::uint32_t>(i), morae.size(), symbol, r ? *r : unresolved(symbol, !joined));
       if (const auto v = kana::vowel_of(symbol)) previous_vowel = *v;
     }
@@ -92,6 +109,16 @@ class Run {
 
   void diag(PhonemeDiagnostic::Severity sev, std::string code, std::string message, const NoteInput& n) {
     out_.diagnostics.push_back(PhonemeDiagnostic{sev, std::move(code), std::move(message), n.identity});
+  }
+
+  // Ends the previous sound early (by a 16th note, at most half of it) to leave room for a closure.
+  void close_previous(std::int64_t onset) {
+    if (out_.events.empty()) return;
+    PhonemeEvent& p = out_.events.back();
+    const std::int64_t end = std::min(p.start.value + p.duration.value, onset);
+    if (end <= p.start.value) return;  // overlapping notes: nothing that can be cut
+    const std::int64_t cut = std::min(core::kTicksPerQuarter / 4, (end - p.start.value) / 2);
+    p.duration = core::Ticks{end - cut - p.start.value};
   }
 
   std::optional<std::string> last_vowel() const { return last_symbol_ ? kana::vowel_of(*last_symbol_) : std::nullopt; }
