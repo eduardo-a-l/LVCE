@@ -53,6 +53,7 @@ SongRenderResult render_project(const core::Project& project, const voicebank::V
       m.start_s = seg.start_s;
       m.audible_s = seg.audible_s;
       m.fade_in_s = seg.fade_in_s;
+      m.gain = seg.gain;
       m.fade_out_s = seg.fade_out_s;
       m.audio = res.audio;
       m.label = seg.alias;

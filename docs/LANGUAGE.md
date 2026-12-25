@@ -157,7 +157,7 @@ every note it produces; the innermost one wins and `@vibrato(0)` switches it off
 delay (at most half the note), fades in and out, and ends before a glide into the next note. Values
 may be expressions. Limits: depth 0..200 cents, rate 0.1..20 Hz, delay 0..10 s.
 
-**Expression:** `@volume(v)` (0..200, default 100), `@velocity(v)` (consonant velocity, 0..200,
+**Expression:** `@volume(v)` (0..200, default 100; applied by the mixer), `@velocity(v)` (consonant velocity, 0..200,
 default 100; higher makes consonants shorter) and `@flags("g-5")` (resampler flags, replacing
 `--flags`; their meaning depends on the resampler). Placed and inherited like `@vibrato`.
 
