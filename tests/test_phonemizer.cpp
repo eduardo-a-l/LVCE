@@ -166,10 +166,22 @@ TEST_CASE("kana: romaji to kana", "[phonemizer][kana]") {
     CHECK(kana::romaji_to_kana("kana") == "かな");
     CHECK(kana::romaji_to_kana("konnichiha") == "こんにちは");
   }
+  SECTION("sokuon") {
+    CHECK(kana::romaji_to_kana("kka") == "っか");
+    CHECK(kana::romaji_to_kana("gakkou") == "がっこう");
+    CHECK(kana::romaji_to_kana("matcha") == "まっちゃ");
+    CHECK(kana::romaji_to_kana("maccha") == "まっちゃ");
+    CHECK(kana::romaji_to_kana("zasshi") == "ざっし");
+    CHECK(kana::is_sokuon("っ"));
+    CHECK(kana::is_sokuon("ッ"));
+    CHECK_FALSE(kana::is_sokuon("つ"));
+  }
   SECTION("not romaji, or not supported") {
     CHECK(kana::romaji_to_kana("") == std::nullopt);
     CHECK(kana::romaji_to_kana("ka1") == std::nullopt);
-    CHECK(kana::romaji_to_kana("kka") == std::nullopt);  // doubled consonants are not supported
+    CHECK(kana::romaji_to_kana("kk") == std::nullopt);  // a sokuon needs a syllable after it
+    CHECK(kana::romaji_to_kana("kkk") == std::nullopt);
+    CHECK(kana::romaji_to_kana("aa") == "ああ");
     CHECK(kana::romaji_to_kana("xyz") == std::nullopt);
     CHECK(kana::romaji_to_kana("か") == std::nullopt);
     CHECK(kana::romaji_to_kana("k") == std::nullopt);
@@ -541,4 +553,51 @@ TEST_CASE("ja-cv: a real CV bank resolves the standard syllabary", "[phonemizer]
   REQUIRE(a.events.size() == 1);
   CHECK(a.events[0].alias == b.events[0].alias);
   CHECK(c.events[0].resolved());
+}
+
+TEST_CASE("ja-cv: sokuon is a closure", "[phonemizer][ja-cv]") {
+  TempDir d;
+  const auto bank = make_bank(d, kCvAliases);
+  SECTION("inside a lyric it is silent for its share of the note") {
+    const auto r = run(bank, {note(0, 480, "かっさ")});
+    CHECK(aliases(r) == V{"- か", "- さ"});
+    REQUIRE(r.events.size() == 2);
+    CHECK(r.events[0].duration.value == 160);
+    CHECK(r.events[1].start.value == 320);
+    CHECK(r.events[1].index == 2);
+    CHECK(r.diagnostics.empty());
+  }
+  SECTION("opening a note, it cuts the previous one and the syllable stays on the beat") {
+    for (const char* lyric : {"っさ", "ssa", "ッさ"}) {
+      const auto r = run(bank, {note(0, 480, "か"), note(480, 480, lyric)});
+      CHECK(aliases(r) == V{"- か", "- さ"});
+      REQUIRE(r.events.size() == 2);
+      CHECK(r.events[0].duration.value == 360);
+      CHECK(r.events[1].start.value == 480);
+      CHECK(r.events[1].duration.value == 480);
+    }
+  }
+  SECTION("a short previous note keeps at least half") {
+    const auto r = run(bank, {note(0, 120, "か"), note(120, 480, "っさ")});
+    CHECK(r.events[0].duration.value == 60);
+  }
+  SECTION("after a rest there is nothing to cut") {
+    const auto r = run(bank, {note(0, 480, "か"), note(960, 480, "っさ")});
+    CHECK(r.events[0].duration.value == 480);
+    CHECK(r.events[1].start.value == 960);
+  }
+  SECTION("a note of its own, or a final one, is silence and ends the phrase") {
+    const auto r = run(bank, {note(0, 480, "か"), note(480, 480, "っ"), note(960, 480, "さ"), note(1440, 480, "あっ"),
+                              note(1920, 480, "か")});
+    CHECK(aliases(r) == V{"- か", "- さ", "あ", "- か"});
+    CHECK(r.events[2].duration.value == 240);
+    CHECK(r.diagnostics.empty());
+  }
+  SECTION("a bank with its own sample for it uses that") {
+    TempDir d2;
+    const auto with = make_bank(d2, {"か", "っ", "さ"});
+    const auto r = run(with, {note(0, 480, "か"), note(480, 480, "っさ")});
+    CHECK(aliases(r) == V{"か", "っ", "さ"});
+    CHECK(r.events[0].duration.value == 480);
+  }
 }

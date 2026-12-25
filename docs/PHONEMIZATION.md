@@ -37,8 +37,20 @@ the Phoneme Editor can show it.
    alias that does not exist but whose plain alias does gives the note-level
    `phonemizer.prefix-map-fallback`.
 
-Romaji (`kana::romaji_to_kana`): Hepburn and Kunrei spellings, `n`/`nn`/`n'` for ん, no doubled
-consonants (`kka`) and no っ yet.
+Romaji (`kana::romaji_to_kana`): Hepburn and Kunrei spellings, `n`/`nn`/`n'` for ん, doubled
+consonants (`kka`) and `tch` for っ.
+
+### っ (sokuon)
+
+A closure, heard as silence; the next syllable is a phrase start (`- x` preferred).
+
+- Inside a lyric (`gakkou`) it is silent for its equal share of the note.
+- Opening a lyric (`kko`) it takes no time from its own note: the previous sound ends a 16th note
+  early (at most half of it), so the syllable stays on the beat.
+- Alone on a note it is silent like a rest.
+- If the bank has an alias for it, that alias is sung like any other mora.
+
+How this sounds on a real bank has **not** been checked by listening.
 
 ### Real-bank check (Kasane Teto, "tandoku")
 
@@ -51,7 +63,7 @@ legato, and romaji `kya`, `きゃ` and `キャ` give the same alias. Rendering w
 
 ## Not done yet
 
-- っ (sokuon) and doubled-consonant romaji; ヴ/ゔ edge cases beyond what the bank lists.
+- ヴ/ゔ edge cases beyond what the bank lists.
 - VCV, CVVC and ARPAbet/English banks, dictionary-based pronunciation, other languages.
 - Phoneme-level manual edits (timing, per-phoneme alias choice); only the note-level hint exists.
 - Selecting a phonemizer per voicebank from `character.txt`/config; for now it is explicit.

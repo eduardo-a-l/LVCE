@@ -125,6 +125,8 @@ std::string to_katakana(std::string_view text) {
 
 bool is_long_vowel_mark(std::string_view mora) noexcept { return mora == "ー"; }
 
+bool is_sokuon(std::string_view mora) noexcept { return mora == "っ" || mora == "ッ"; }
+
 std::vector<std::string> split_morae(std::string_view lyric) {
   const auto cps = code_points(lyric);
   std::vector<std::string> out;
@@ -242,6 +244,13 @@ std::optional<std::string> romaji_to_kana(std::string_view romaji) {
       }
     }
     if (matched) continue;
+    // A doubled consonant ("kka") or "tch" is a sokuon; what follows must still be a syllable.
+    const bool consonant = s[i] != 'n' && s[i] != '\'' && !is_vowel_letter(s[i]);
+    if (consonant && ((i + 1 < s.size() && s[i + 1] == s[i]) || std::string_view(s).substr(i, 3) == "tch")) {
+      out += "っ";
+      i += 1;
+      continue;
+    }
     if (s[i] == 'n') {  // a lone n, "nn" or "n'" is ん
       if (i + 1 < s.size() && s[i + 1] == '\'') {
         out += "ん";
