@@ -34,3 +34,9 @@ highlighter, piano roll, logo and theme (all colours are in `gui/theme.hpp`). Qt
 dynamically; only QtCore, QtGui and QtWidgets.
 
 Not there yet: editing in the piano roll, other visual editors, projects, a playback cursor in the code.
+
+## Errors and warnings
+
+After Play or Apply changes, errors (coral) and warnings (sand) are listed below the editor and
+underlined in the code; hover an underline to read the message. The underlines are replaced by the
+next build.

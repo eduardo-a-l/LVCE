@@ -299,6 +299,7 @@ class MainWindow : public QMainWindow {
   void finished(const lvce::app::Build& build) {
     busy_ = false;
     messages_->clear();
+    std::vector<lvce::gui::Editor::Problem> problems;
     for (const auto& m : build.messages) {
       const char* kind = m.severity == lvce::app::Message::Severity::Error     ? "error"
                          : m.severity == lvce::app::Message::Severity::Warning ? "warning"
@@ -310,7 +311,13 @@ class MainWindow : public QMainWindow {
       else if (m.severity == lvce::app::Message::Severity::Warning) item->setForeground(lvce::gui::theme::sand);
       item->setData(Qt::UserRole, m.line);
       item->setData(Qt::UserRole + 1, m.column);
+      if (m.line > 0 && m.severity != lvce::app::Message::Severity::Note) {
+        problems.push_back({static_cast<int>(m.line), static_cast<int>(m.column),
+                            m.severity == lvce::app::Message::Severity::Error, QString::fromStdString(m.text)});
+      }
     }
+    // Places refer to the text that was built; after further typing the next build marks them.
+    if (editor_->document()->revision() == building_revision_) editor_->set_problems(problems);
     messages_->setVisible(messages_->count() > 0);
     if (!build.outline.notes.empty() && (!playing_ || build.complete)) roll_->set_outline(build.outline);
     // While something plays, a version with holes does not replace the last good one.
@@ -338,6 +345,7 @@ class MainWindow : public QMainWindow {
     if (smoke_) {
       std::printf("frames=%llu complete=%d messages=%zu\n",
                   static_cast<unsigned long long>(build.clip ? build.clip->frames() : 0), build.complete ? 1 : 0, build.messages.size());
+      QApplication::processEvents();  // let the message list take its place before the picture
       if (!picture.isEmpty()) grab().save(picture);
       QApplication::exit(build.clip && build.complete ? 0 : 1);
     }

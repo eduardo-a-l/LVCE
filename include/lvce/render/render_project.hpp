@@ -6,6 +6,7 @@
 // One voicebank is used for every track for now (selecting a bank per track from `voice("...")`
 // needs a voicebank registry that does not exist yet).
 #include <cstddef>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -36,6 +37,7 @@ struct SongDiagnostic {
   std::string code;
   std::string message;
   std::string track;
+  std::optional<core::EventIdentity> note;  // the note it is about, if it is about one
 };
 
 struct SongRenderResult {

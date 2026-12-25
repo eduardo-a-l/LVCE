@@ -40,6 +40,13 @@ TEST_CASE("Session builds audio from source, reuses the cache and reports errors
   const auto second = (*session)->build(song, "s.lvce");
   CHECK(second.cached == 1);
 
+  // A lyric the bank does not have: the warning points at its note.
+  const auto unknown = (*session)->build("track t { part p {\n  note C4 1/4 \"a\";\n  note C4 1/4 \"zzz\";\n} }", "s.lvce");
+  bool placed = false;
+  for (const auto& m : unknown.messages) placed = placed || (m.line == 3 && m.column == 3);
+  CHECK(placed);
+  CHECK(unknown.messages.size() == 1);  // the whole word, once
+
   const auto broken = (*session)->build("track t {\n  oops\n}", "s.lvce");
   CHECK_FALSE(broken.clip);
   REQUIRE_FALSE(broken.messages.empty());

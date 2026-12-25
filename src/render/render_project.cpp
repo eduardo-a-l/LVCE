@@ -10,8 +10,9 @@ SongRenderResult render_project(const core::Project& project, const voicebank::V
                                 const SongRenderOptions& options, std::stop_token stop) {
   using Sev = SongDiagnostic::Severity;
   SongRenderResult out;
-  auto add = [&](Sev sev, std::string stage, std::string code, std::string message, const std::string& track) {
-    out.diagnostics.push_back(SongDiagnostic{sev, std::move(stage), std::move(code), std::move(message), track});
+  auto add = [&](Sev sev, std::string stage, std::string code, std::string message, const std::string& track,
+                 std::optional<core::EventIdentity> note = std::nullopt) {
+    out.diagnostics.push_back(SongDiagnostic{sev, std::move(stage), std::move(code), std::move(message), track, std::move(note)});
   };
 
   const auto phonemizer = phonemizer::make_phonemizer(options.phonemizer_id);
@@ -29,11 +30,11 @@ SongRenderResult render_project(const core::Project& project, const voicebank::V
     }
     const auto phon = phonemizer->phonemize(phonemizer::collect_notes(track), bank);
     for (const auto& d : phon.diagnostics) {
-      add(d.severity == phonemizer::PhonemeDiagnostic::Severity::Note ? Sev::Note : Sev::Warning, "phonemizer", d.code, d.message, track.name);
+      add(d.severity == phonemizer::PhonemeDiagnostic::Severity::Note ? Sev::Note : Sev::Warning, "phonemizer", d.code, d.message, track.name, d.note);
     }
     const auto plan = plan_render(project.tempo, phon.events, bank, options.plan);
     for (const auto& d : plan.diagnostics) {
-      add(d.severity == PlanDiagnostic::Severity::Note ? Sev::Note : Sev::Warning, "plan", d.code, d.message, track.name);
+      add(d.severity == PlanDiagnostic::Severity::Note ? Sev::Note : Sev::Warning, "plan", d.code, d.message, track.name, d.note);
     }
     const auto exec = execute_plan(plan, resampler, cache, options.exec, stop);
     out.segments += plan.segments.size();
@@ -46,7 +47,7 @@ SongRenderResult render_project(const core::Project& project, const voicebank::V
       const auto& seg = plan.segments[i];
       const auto& res = exec.segments[i];
       if (res.status == SegmentStatus::Failed) {
-        add(Sev::Error, "render", "render.segment-failed", "'" + seg.alias + "' could not be rendered: " + res.message, track.name);
+        add(Sev::Error, "render", "render.segment-failed", "'" + seg.alias + "' could not be rendered: " + res.message, track.name, seg.note);
       }
       if (!res.audio) continue;
       MixSegment m;
