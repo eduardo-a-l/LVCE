@@ -46,6 +46,8 @@ struct Candidate {
   const voicebank::ResolvedEntry* entry = nullptr;
   double pre_ms = 0;
   double overlap_ms = 0;
+  double stretch = 1;  // consonant velocity: output time per sample time
+  double skip_ms = 0;  // lead-in left out because the previous phoneme is too short for it
 };
 
 }  // namespace
@@ -106,10 +108,27 @@ RenderPlan plan_render(const core::TempoMap& tempo, std::span<const phonemizer::
     const double stretch = std::exp2((100.0 - e.expression.velocity.value_or(100.0)) / 100.0);
     c.pre_ms *= stretch;
     c.overlap_ms *= stretch;
+    c.stretch = stretch;
     cands[i] = c;
   }
 
   auto end_ticks = [](const phonemizer::PhonemeEvent& e) { return e.start.value + e.duration.value; };
+
+  // UTAU's correction for long lead-ins (VCV above all) on short notes: what a phoneme takes from
+  // the previous one (preutterance - overlap) is at most half of it. Preutterance and overlap shrink
+  // together and the start of the sample is skipped by as much as the preutterance lost.
+  for (std::size_t i = 1; i < ordered.size(); ++i) {
+    if (!cands[i] || !cands[i - 1] || end_ticks(*cands[i - 1]->event) < ordered[i]->start.value) continue;
+    Candidate& c = *cands[i];
+    const auto& before = *cands[i - 1]->event;
+    const double room = (tempo.to_seconds(core::Ticks{end_ticks(before)}).value - tempo.to_seconds(before.start).value) * 500.0;
+    const double taken = c.pre_ms - c.overlap_ms;
+    if (taken <= room || taken <= 0) continue;
+    const double keep = room / taken;
+    c.skip_ms = c.pre_ms * (1.0 - keep);
+    c.pre_ms *= keep;
+    c.overlap_ms *= keep;
+  }
 
   // The pitch line: one entry per note that renders something, in time order.
   std::vector<PitchNote> line;
@@ -176,6 +195,13 @@ RenderPlan plan_render(const core::TempoMap& tempo, std::span<const phonemizer::
     r.length_ms = request_ms;
     r.consonant_ms = c.entry->oto.consonant;
     r.cutoff_ms = c.entry->oto.cutoff;
+    if (c.skip_ms > 0) {
+      const double skip = c.skip_ms / c.stretch;  // in the sample's own time
+      r.offset_ms += skip;
+      r.consonant_ms = std::max(0.0, r.consonant_ms - skip);
+      // A negative cutoff counts from the offset, which has just moved.
+      if (r.cutoff_ms < 0) r.cutoff_ms = std::min(r.cutoff_ms + skip, -1.0);
+    }
     // The note's volume is applied by the mixer, not the resampler: straycat-rs normalizes every
     // render to the same peak by default, which cancels its volume argument (measured). This also
     // means a volume change needs no re-render.

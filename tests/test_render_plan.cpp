@@ -242,14 +242,20 @@ TEST_CASE("plan: silent phonemes produce no segments and break adjacency", "[ren
   }
 }
 
-TEST_CASE("plan: a phoneme shorter than the next one's preutterance is kept audible", "[render][plan]") {
+TEST_CASE("plan: a long preutterance is shortened on a short previous note", "[render][plan]") {
   TempDir d;
   const auto bank = make_bank(d, {{"あ", 0, 50, 0, 20, 0}, {"か", 0, 50, 0, 100, 0}});
   // A is 48 ticks (50 ms); B's preutterance (100 ms) reaches back past A's onset.
   const auto plan = plan_render(tempo120(), std::vector{ev(bank, "あ", 0, 48), ev(bank, "か", 48, 480)}, bank, opts());
   REQUIRE(plan.segments.size() == 2);
-  CHECK(codes(plan) == std::vector<std::string>{"render.masked-by-next"});
-  CHECK_THAT(plan.segments[0].audible_s, WithinAbs(0.020 + 0.010, 1e-9));  // preutterance + min_audible
+  // B may take half of A (25 ms): its preutterance shrinks and the sample's first 75 ms are skipped.
+  CHECK(codes(plan).empty());
+  CHECK_THAT(plan.segments[1].onset_s - plan.segments[1].start_s, WithinAbs(0.025, 1e-9));
+  CHECK_THAT(plan.segments[1].request.offset_ms, WithinAbs(75.0, 1e-9));
+  CHECK_THAT(plan.segments[0].audible_s, WithinAbs(0.020 + 0.025, 1e-9));
+  // After a rest there is nothing to take from, so nothing is shortened.
+  const auto apart = plan_render(tempo120(), std::vector{ev(bank, "あ", 0, 48), ev(bank, "か", 480, 480)}, bank, opts());
+  CHECK(apart.segments[1].request.offset_ms == 0.0);
 }
 
 TEST_CASE("plan: lengths follow the tempo map", "[render][plan]") {
