@@ -1,8 +1,14 @@
 #include "editor.hpp"
 
+#include <lvce/app/completion.hpp>
+
 #include <algorithm>
 
+#include <QAbstractItemView>
+#include <QCompleter>
 #include <QHelpEvent>
+#include <QKeyEvent>
+#include <QStringListModel>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QTextBlock>
@@ -26,6 +32,12 @@ class Editor::Margin : public QWidget {
 };
 
 Editor::Editor(QWidget* parent) : QPlainTextEdit(parent), margin_(new Margin(this)) {
+  completer_ = new QCompleter(this);
+  completer_->setModel(new QStringListModel(completer_));
+  completer_->setWidget(this);
+  completer_->setCompletionMode(QCompleter::UnfilteredPopupCompletion);  // already filtered
+  connect(completer_, qOverload<const QString&>(&QCompleter::activated), this,
+          [this](const QString& word) { accept_completion(word); });
   connect(this, &QPlainTextEdit::blockCountChanged, this, [this] { setViewportMargins(margin_width(), 0, 0, 0); });
   connect(this, &QPlainTextEdit::updateRequest, this, [this](const QRect& rect, int dy) {
     if (dy != 0) margin_->scroll(0, dy);
@@ -135,6 +147,59 @@ bool Editor::viewportEvent(QEvent* event) {
   if (found.isEmpty()) QToolTip::hideText();
   else QToolTip::showText(help->globalPos(), found.join(QLatin1Char('\n')), this);
   return true;
+}
+
+void Editor::suggest(bool asked) {
+  const QString text = toPlainText();
+  const QByteArray source = text.toUtf8();
+  const auto cursor = static_cast<std::size_t>(text.left(textCursor().position()).toUtf8().size());
+  const auto found = app::complete({source.constData(), static_cast<std::size_t>(source.size())}, cursor);
+  prefix_ = QString::fromStdString(found.prefix);
+  // Unasked, only after '@' or two characters, so that the list does not get in the way.
+  if (textCursor().hasSelection() || found.words.empty() || (!asked && !found.annotation && prefix_.size() < 2)) {
+    completer_->popup()->hide();
+    return;
+  }
+  QStringList words;
+  for (const auto& w : found.words) words << QString::fromStdString(w);
+  static_cast<QStringListModel*>(completer_->model())->setStringList(words);
+  QRect where = cursorRect();
+  where.translate(viewportMargins().left(), 0);
+  where.setWidth(std::max(180, completer_->popup()->sizeHintForColumn(0) + 32));
+  completer_->complete(where);
+  completer_->popup()->setCurrentIndex(completer_->completionModel()->index(0, 0));
+}
+
+void Editor::accept_completion(const QString& word) {
+  QTextCursor c = textCursor();
+  c.movePosition(QTextCursor::Left, QTextCursor::KeepAnchor, static_cast<int>(prefix_.size()));
+  c.insertText(word);
+  setTextCursor(c);
+}
+
+void Editor::keyPressEvent(QKeyEvent* event) {
+  const bool open = completer_->popup()->isVisible();
+  if (open) {
+    switch (event->key()) {
+      case Qt::Key_Enter:
+      case Qt::Key_Return:
+      case Qt::Key_Escape: event->ignore(); return;  // the completer handles these
+      case Qt::Key_Tab:
+        accept_completion(completer_->popup()->currentIndex().data().toString());
+        completer_->popup()->hide();
+        return;
+      default: break;
+    }
+  }
+  if (event->key() == Qt::Key_Space && (event->modifiers() & Qt::ControlModifier)) {
+    suggest(true);
+    return;
+  }
+  QPlainTextEdit::keyPressEvent(event);
+  const bool typed = !event->text().isEmpty() && event->text().front().isPrint();
+  if (typed || (open && event->key() == Qt::Key_Backspace)) suggest(false);
+  else if (open && !event->text().isEmpty()) completer_->popup()->hide();
+  else if (open && event->key() != Qt::Key_Shift && event->key() != Qt::Key_Control) completer_->popup()->hide();
 }
 
 void Editor::mark_current_line() {

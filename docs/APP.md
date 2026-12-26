@@ -46,3 +46,8 @@ next build.
 The thin line in the piano roll is the pitch the renderer asks for: the glides between touching
 notes and any `@vibrato`. It does not include pitch movement that is in the voicebank's own
 recordings or that a resampler adds.
+
+## Completion
+
+After `@`, or after two letters of a word, the editor lists annotation names, keywords and names
+already used in the song. Enter or Tab accepts, Esc closes, Ctrl+Space opens the list.

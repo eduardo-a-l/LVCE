@@ -5,6 +5,8 @@
 
 #include <QPlainTextEdit>
 
+class QCompleter;
+
 namespace lvce::gui {
 
 // A plain text editor with a line-number margin and the current line marked.
@@ -36,6 +38,7 @@ class Editor : public QPlainTextEdit {
   void resizeEvent(QResizeEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;  // Ctrl+wheel zooms
   bool viewportEvent(QEvent* event) override;    // problem tooltips
+  void keyPressEvent(QKeyEvent* event) override;  // completion
 
  private:
   class Margin;
@@ -45,6 +48,8 @@ class Editor : public QPlainTextEdit {
     QString text;
   };
   [[nodiscard]] QTextCursor statement_at(int line, int column) const;
+  void suggest(bool asked);  // shows, updates or hides the completion list
+  void accept_completion(const QString& word);
   [[nodiscard]] int margin_width() const;
   void paint_margin(QPaintEvent* event);
   void mark_current_line();
@@ -52,6 +57,8 @@ class Editor : public QPlainTextEdit {
   QWidget* margin_ = nullptr;
   std::vector<std::pair<int, int>> sounding_;
   std::vector<Mark> problems_;
+  QCompleter* completer_ = nullptr;
+  QString prefix_;  // the typed part that accepting a completion replaces
 };
 
 }  // namespace lvce::gui
