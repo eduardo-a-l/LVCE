@@ -118,6 +118,10 @@ class MainWindow : public QMainWindow {
     add(song, "&Play", Qt::Key_F5, [this] { play(); });
     add(song, "S&top", Qt::Key_F6, [this] { stop(); });
     add(song, "&Apply changes", Qt::CTRL | Qt::Key_Return, [this] { apply(); });
+    auto_apply_ = song->addAction("Apply a&utomatically");
+    auto_apply_->setCheckable(true);
+    auto_apply_->setChecked(QSettings().value("auto_apply", false).toBool());
+    connect(auto_apply_, &QAction::toggled, this, [](bool on) { QSettings().setValue("auto_apply", on); });
     loop_ = song->addAction("&Loop");
     loop_->setCheckable(true);
     connect(loop_, &QAction::toggled, this, [this](bool on) {
@@ -380,10 +384,33 @@ class MainWindow : public QMainWindow {
     messages_->show();
   }
 
+  // After a pause in typing: underlines errors and redraws the piano roll (or, while playing with
+  // "Apply automatically" on, renders the new text).
   void preview() {
-    if (playing_) return;
-    lvce::app::Outline outline;
-    if (lvce::app::outline_of_source(editor_->toPlainText().toStdString(), outline)) roll_->set_outline(std::move(outline));
+    const int revision = editor_->document()->revision();
+    if (revision == checked_revision_) return;
+    checked_revision_ = revision;
+    const auto check = lvce::app::check_source(editor_->toPlainText().toStdString());
+    if (!check.finished) return;  // too long to check as you type; Play still reports errors
+    if (!check.errors.empty()) {
+      std::vector<lvce::gui::Editor::Problem> problems;
+      for (const auto& e : check.errors) {
+        problems.push_back({static_cast<int>(e.line), static_cast<int>(e.column), true, QString::fromStdString(e.text)});
+      }
+      editor_->set_problems(problems);
+      typing_error_ = "line " + QString::number(check.errors.front().line) + ": " + QString::fromStdString(check.errors.front().text);
+      statusBar()->showMessage(typing_error_);
+      return;
+    }
+    if (!typing_error_.isEmpty()) {  // the errors are gone
+      typing_error_.clear();
+      editor_->set_problems({});
+      messages_->clear();
+      messages_->setVisible(false);
+      statusBar()->clearMessage();
+    }
+    if (!playing_) roll_->set_outline(check.outline);
+    else if (auto_apply_->isChecked() && revision != playing_revision_) apply();
   }
 
   void apply() {
@@ -620,6 +647,9 @@ class MainWindow : public QMainWindow {
   int default_text_size_ = 10;
   QLabel* time_ = nullptr;
   QAction* loop_ = nullptr;
+  QAction* auto_apply_ = nullptr;
+  int checked_revision_ = -1;
+  QString typing_error_;  // the first error found while typing; empty when there is none
   QString path_;
   QString settings_override_bank_;
   QString export_to_;  // set while an export waits for its build

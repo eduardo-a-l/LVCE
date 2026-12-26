@@ -108,6 +108,23 @@ void locate(const core::Project& project, const core::EventIdentity& note, Messa
 
 }  // namespace
 
+Check check_source(const std::string& source) {
+  lang::EvalOptions eval;
+  eval.limits.max_steps = 200'000;  // this runs on the interface thread; Play allows far more
+  const auto song = lang::compile(source, eval);
+  Check out;
+  if (!song.completed) {
+    out.finished = false;
+    return out;
+  }
+  for (const auto& d : song.diagnostics) {
+    if (d.severity != lang::Severity::Error) continue;
+    out.errors.push_back({Message::Severity::Error, d.message, d.span.line, d.span.column});
+  }
+  if (!song.has_errors()) out.outline = outline_of(song.project);
+  return out;
+}
+
 bool can_start_playing(double ready_s, double total_s, double elapsed_s) {
   // A few seconds in hand, and the rest (at the rate so far, with a margin) done before we get there.
   if (ready_s < 3.0) return false;

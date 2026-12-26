@@ -40,6 +40,14 @@ struct Build {
   Outline outline;  // empty if the source has errors
 };
 
+// The source checked without rendering it, for feedback while typing.
+struct Check {
+  std::vector<Message> errors;  // syntax, type and evaluation errors
+  Outline outline;              // filled when there are none
+  bool finished = true;         // false: the song is too long to evaluate this often; nothing is known
+};
+[[nodiscard]] Check check_source(const std::string& source);
+
 // A build still rendering: `build` has the clip so far (of the final length), its zero and the
 // outline. Audio up to `ready_s` seconds is final; `total_s` is the length of the whole.
 struct Progress {
