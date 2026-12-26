@@ -54,3 +54,21 @@ TEST_CASE("edit: lyric, split, rest and delete", "[app][edit]") {
   CHECK(act(song("  @id(\"x\") note C4 1/4;"), A::Split).starts_with("!"));
   CHECK(act(song("  note C4 1/4 \"a\" + \"b\";"), A::Lyric, 3, "c").starts_with("!"));
 }
+
+TEST_CASE("edit: adding a note", "[app][edit]") {
+  const auto add = [](std::string source, std::int64_t gap, std::int64_t length = 480) {
+    const auto made = lvce::app::add_note(source, {2, 1, 60, 480, 60, 480}, gap, length, 62, "a");
+    if (!made) return "!" + made.error();
+    for (const auto& r : *made) source.replace(r.offset, r.length, r.text);
+    return source;
+  };
+  const std::string n = "note C4 1/4;";
+  CHECK(add(song(n), 0) == song(n + "\nnote D4 1/4 \"a\";"));
+  CHECK(add(song(n), 240) == song(n + "\nrest 1/8;\nnote D4 1/4 \"a\";"));
+  // A rest is used up, so what follows stays where it was.
+  CHECK(add(song(n + "\nrest 1/1;"), 480) == song(n + "\nrest 1/4;\nnote D4 1/4 \"a\";\nrest 1/2;"));
+  CHECK(add(song(n + "\nrest 1/4;\nnote E4 1/4;"), 0) == song(n + "\nnote D4 1/4 \"a\";\nnote E4 1/4;"));
+  CHECK(add(song(n + "\nrest 1/8;\nnote E4 1/4;"), 0) == song(n + "\nnote D4 1/8 \"a\";\nnote E4 1/4;"));  // shortened to fit
+  CHECK(add(song(n + "\nnote E4 1/4;"), 240).starts_with("!"));
+  CHECK(add(song(n + "\nrest 1/8;\nnote E4 1/4;"), 240).starts_with("!"));
+}
