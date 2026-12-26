@@ -77,6 +77,27 @@ TEST_CASE("Session builds audio from source, reuses the cache and reports errors
   CHECK(lost.messages[0].text.find("Other") != std::string::npos);  // says what there is
   CHECK_FALSE((*session)->build("track t { voice(\"../bank\"); part p { note C4 1/4 \"a\"; } }", "s.lvce").complete);
 
+  // A long song reports partial results: what is marked ready is what the finished build has.
+  std::vector<lvce::app::Progress> parts;
+  const auto lengthy = (*session)->build(
+      "track t { part p { for i in 0..12 { note C4 1/4 \"a\"; note E4 1/4 \"a\"; } } }\ntrack u { part p { rest 1/1; for i in 0..8 { note G4 1/4 \"a\"; } } }",
+      "s.lvce", {}, [&](lvce::app::Progress p) { parts.push_back(std::move(p)); });
+  REQUIRE(lengthy.complete);
+  REQUIRE(parts.size() >= 3);
+  for (const auto& p : parts) {
+    REQUIRE(p.build.clip);
+    CHECK(p.build.zero == lengthy.zero);
+    CHECK(p.build.clip->channels == lengthy.clip->channels);
+    CHECK(p.build.clip->samples.size() == lengthy.clip->samples.size());
+    CHECK(p.ready_s < p.total_s);
+    const auto ready = static_cast<std::size_t>(p.ready_s * lvce::app::Session::kSampleRate) * lengthy.clip->channels;
+    REQUIRE(ready <= p.build.clip->samples.size());
+    std::size_t different = 0;
+    for (std::size_t i = 0; i < ready; ++i) different += p.build.clip->samples[i] != lengthy.clip->samples[i] ? 1 : 0;
+    CHECK(different == 0);
+  }
+  CHECK(parts.back().ready_s > parts.front().ready_s);
+
   const auto broken = (*session)->build("track t {\n  oops\n}", "s.lvce");
   CHECK_FALSE(broken.clip);
   REQUIRE_FALSE(broken.messages.empty());
@@ -107,4 +128,11 @@ TEST_CASE("Outline lists notes in seconds with a beat grid to the end of the bar
   CHECK(o.notes[0].pitch.back() < 63.0F);
   CHECK(o.notes[1].pitch.back() == 64.0F);
   CHECK(o.notes[2].pitch.empty());
+}
+
+TEST_CASE("Playback starts when rendering will stay ahead", "[app]") {
+  CHECK_FALSE(lvce::app::can_start_playing(2.0, 60.0, 0.1));  // too little in hand
+  CHECK(lvce::app::can_start_playing(4.0, 60.0, 0.1));        // 1.4 s more to go, 4 s in hand
+  CHECK_FALSE(lvce::app::can_start_playing(4.0, 60.0, 2.0));  // 28 s more to go
+  CHECK(lvce::app::can_start_playing(40.0, 60.0, 20.0));
 }

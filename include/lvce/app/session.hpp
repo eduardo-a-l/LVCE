@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <stop_token>
 #include <string>
@@ -39,6 +40,17 @@ struct Build {
   Outline outline;  // empty if the source has errors
 };
 
+// A build still rendering: `build` has the clip so far (of the final length), its zero and the
+// outline. Audio up to `ready_s` seconds is final; `total_s` is the length of the whole.
+struct Progress {
+  Build build;
+  double ready_s = 0;
+  double total_s = 0;
+};
+
+// Whether playback can start now and rendering should stay ahead of it, judging by the rate so far.
+[[nodiscard]] bool can_start_playing(double ready_s, double total_s, double elapsed_s);
+
 // Writes a clip as a 16-bit WAV file.
 [[nodiscard]] std::expected<void, std::string> export_wav(const audio::Clip& clip, const std::filesystem::path& path);
 
@@ -51,7 +63,9 @@ class Session {
   Session(const Session&) = delete;
   Session& operator=(const Session&) = delete;
 
-  [[nodiscard]] Build build(const std::string& source, const std::string& file_name, std::stop_token stop = {});
+  // `on_progress`, if given, is called from a rendering thread while a long song is rendered.
+  [[nodiscard]] Build build(const std::string& source, const std::string& file_name, std::stop_token stop = {},
+                            const std::function<void(Progress)>& on_progress = {});
 
  private:
   struct Impl;
