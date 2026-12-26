@@ -41,6 +41,8 @@ struct ExecutorOptions {
   unsigned jobs = 0;  // worker threads; 0 = min(4, hardware threads)
   // Called after each job finishes, from a worker thread, one call at a time.
   std::function<void(const ExecProgress&)> on_progress;
+  // Called likewise for every segment as its result is known (before that job's on_progress).
+  std::function<void(std::size_t segment, const SegmentResult&)> on_segment{};
 };
 
 struct ExecResult {

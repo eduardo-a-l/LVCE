@@ -56,8 +56,8 @@ MixResult mix(std::span<const MixSegment> segments, const MixOptions& options) {
   result.audio.sample_rate = rate;
   result.audio.channels = channels;
 
-  double min_start = 0;
-  double max_end = 0;
+  double min_start = -options.least_pre_roll_s;
+  double max_end = options.least_end_s;
   bool any = false;
   for (const auto& s : segments) {
     if (!s.audio || !(s.audible_s > 0)) continue;

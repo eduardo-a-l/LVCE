@@ -108,7 +108,15 @@ void locate(const core::Project& project, const core::EventIdentity& note, Messa
 
 }  // namespace
 
-Build Session::build(const std::string& source, const std::string& file_name, std::stop_token stop) {
+bool can_start_playing(double ready_s, double total_s, double elapsed_s) {
+  // A few seconds in hand, and the rest (at the rate so far, with a margin) done before we get there.
+  if (ready_s < 3.0) return false;
+  const double remaining = elapsed_s * std::max(0.0, total_s - ready_s) / ready_s;
+  return remaining * 1.3 + 0.5 < ready_s;
+}
+
+Build Session::build(const std::string& source, const std::string& file_name, std::stop_token stop,
+                     const std::function<void(Progress)>& on_progress) {
   Build out;
   lang::EvalOptions eval;
   eval.file = file_name;
@@ -132,7 +140,25 @@ Build Session::build(const std::string& source, const std::string& file_name, st
 
   out.outline = outline_of(song.project);
 
-  auto result = render::render_project(song.project, impl_->bank, *impl_->resampler, impl_->cache, impl_->options, stop);
+  const auto clip_of = [](const render::AudioBuffer& audio, double pre_roll_s, Build& into) {
+    auto clip = std::make_shared<audio::Clip>();
+    clip->channels = audio.channels;
+    clip->samples.assign(audio.samples.begin(), audio.samples.end());
+    into.clip = std::move(clip);
+    into.zero = static_cast<std::uint64_t>(pre_roll_s * audio.sample_rate + 0.5);
+  };
+  render::SongRenderOptions options = impl_->options;
+  if (on_progress) {
+    options.on_partial = [&](render::PartialRender partial) {
+      Progress progress;
+      progress.build.outline = out.outline;
+      clip_of(partial.audio, partial.pre_roll_s, progress.build);
+      progress.ready_s = partial.ready_s;
+      progress.total_s = partial.total_s;
+      on_progress(std::move(progress));
+    };
+  }
+  auto result = render::render_project(song.project, impl_->bank, *impl_->resampler, impl_->cache, options, stop);
   for (const auto& d : result.diagnostics) {
     const auto severity = d.severity == render::SongDiagnostic::Severity::Error     ? Message::Severity::Error
                           : d.severity == render::SongDiagnostic::Severity::Warning ? Message::Severity::Warning
@@ -147,11 +173,7 @@ Build Session::build(const std::string& source, const std::string& file_name, st
   out.cached = result.cached;
   out.complete = result.complete();
   if (result.audio.frames() == 0) return out;
-  auto clip = std::make_shared<audio::Clip>();
-  clip->channels = result.audio.channels;
-  clip->samples.assign(result.audio.samples.begin(), result.audio.samples.end());
-  out.clip = std::move(clip);
-  out.zero = static_cast<std::uint64_t>(result.pre_roll_s * result.audio.sample_rate + 0.5);
+  clip_of(result.audio, result.pre_roll_s, out);
   return out;
 }
 

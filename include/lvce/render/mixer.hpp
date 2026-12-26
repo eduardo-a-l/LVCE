@@ -33,6 +33,9 @@ struct MixOptions {
   std::uint32_t sample_rate = 44100;
   std::uint16_t channels = 1;  // 1 or 2 (mono sources are duplicated for 2)
   double gain_db = 0.0;
+  // The mix reaches at least this far before time zero and after it, whatever the segments are.
+  double least_pre_roll_s = 0;
+  double least_end_s = 0;
 };
 
 struct MixDiagnostic {

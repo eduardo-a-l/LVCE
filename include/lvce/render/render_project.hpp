@@ -24,12 +24,25 @@
 
 namespace lvce::render {
 
+// The song with only the earliest part rendered. Up to `ready_s` (seconds from the start of the
+// audio) it is what the finished render will be; it has the finished length, the rest still filling in.
+struct PartialRender {
+  AudioBuffer audio;
+  double pre_roll_s = 0;
+  double ready_s = 0;
+  double total_s = 0;
+};
+
 struct SongRenderOptions {
   std::string phonemizer_id = "ja-cv";
   PlanOptions plan;  // set resampler_id: it is part of every cache key
   ExecutorOptions exec;
   MixOptions mix;
   std::vector<std::string> only_tracks;  // render just these tracks (by name); empty = all
+  // If set, called from a rendering thread each time another `partial_step_s` of the song is ready,
+  // while some of it is not. Segments are rendered in order of time.
+  std::function<void(PartialRender)> on_partial{};
+  double partial_step_s = 2.0;
   // Looks up the bank a track names. Unset: voice() is ignored with a warning.
   std::function<std::expected<const voicebank::Voicebank*, std::string>(const std::string&)> voices{};
 };

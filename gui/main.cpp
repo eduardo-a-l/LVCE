@@ -292,8 +292,8 @@ class MainWindow : public QMainWindow {
     menu.addAction("Change &lyric…", this, [this, note] { change_lyric(note); });
     menu.addAction("&Add a note after", this, [this, note] { add_note(note, 0, note.midi); });
     menu.addAction("&Split in two", this, [this, note] { note_action(note, A::Split); });
-    menu.addAction("Turn into a &rest", this, [this, note] { note_action(note, A::Rest); });
-    menu.addAction("&Delete (later notes move up)", this, [this, note] { note_action(note, A::Remove); });
+    menu.addAction("Delete, &keep the gap", this, [this, note] { note_action(note, A::Rest); });
+    menu.addAction("&Delete and close the gap", this, [this, note] { note_action(note, A::Remove); });
     menu.exec(at);
   }
   // A quarter note with the lyric of the note before it.
@@ -410,15 +410,44 @@ class MainWindow : public QMainWindow {
       session_ = std::move(*opened);
     }
     busy_ = true;
+    streaming_ = false;
     building_revision_ = editor_->document()->revision();
     building_export_ = !export_to_.isEmpty();
     statusBar()->showMessage("Rendering…");
     worker_ = std::jthread([this, session = session_, source = editor_->toPlainText().toStdString(),
                             name = path_.toStdString()](std::stop_token stop) {
-      auto build = std::make_shared<lvce::app::Build>(session->build(source, name, stop));
+      const auto began = std::chrono::steady_clock::now();
+      auto build = std::make_shared<lvce::app::Build>(session->build(source, name, stop, [this, began](lvce::app::Progress p) {
+        const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+        auto shared = std::make_shared<lvce::app::Progress>(std::move(p));
+        QMetaObject::invokeMethod(this, [this, shared, elapsed] { progressed(*shared, elapsed); }, Qt::QueuedConnection);
+      }));
       if (stop.stop_requested()) return;
       QMetaObject::invokeMethod(this, [this, build] { finished(*build); }, Qt::QueuedConnection);
     });
+  }
+
+  // Part of the song is rendered. Play may start on it; later parts, and then the finished song, are
+  // put in its place without a break, as everything already heard is the same.
+  void progressed(const lvce::app::Progress& p, double elapsed) {
+    if (!busy_ || export_to_.size() > 0) return;
+    if (streaming_ && playing_) {
+      player_.set_clip(p.build.clip);
+      current_ = p.build.clip;
+      return;
+    }
+    if (!want_play_ || playing_ || start_at_ > 0 || !lvce::app::can_start_playing(p.ready_s, p.total_s, elapsed)) return;
+    player_.stop();
+    player_.set_clip(p.build.clip);
+    player_.set_loop(0, loop_->isChecked() ? p.build.clip->frames() : 0);
+    current_ = p.build.clip;
+    zero_ = p.build.zero;
+    playing_revision_ = building_revision_;
+    playing_notes_ = p.build.outline.notes;
+    roll_->set_outline(p.build.outline);
+    start();
+    streaming_ = playing_;
+    if (playing_) statusBar()->showMessage("Playing while the rest is rendered…");
   }
 
   void finished(const lvce::app::Build& build) {
@@ -446,8 +475,11 @@ class MainWindow : public QMainWindow {
     messages_->setVisible(messages_->count() > 0);
     if (!build.outline.notes.empty() && (!playing_ || build.complete)) roll_->set_outline(build.outline);
     // While something plays, a version with holes does not replace the last good one.
-    if (build.clip && (build.complete || !playing_)) {
-      if (playing_) {
+    const bool streamed = std::exchange(streaming_, false) && playing_;
+    if (build.clip && (build.complete || !playing_ || streamed)) {
+      if (streamed) {
+        player_.set_clip(build.clip);
+      } else if (playing_) {
         lvce::audio::swap_clip(player_, build.clip, {zero_, build.zero, loop_->isChecked()},
                                [] { std::this_thread::sleep_for(std::chrono::milliseconds(2)); });
       } else {
@@ -490,6 +522,7 @@ class MainWindow : public QMainWindow {
   }
   void stop() {
     want_play_ = false;
+    streaming_ = false;
     playing_ = false;
     start_at_ = 0;
     player_.stop();
@@ -605,6 +638,7 @@ class MainWindow : public QMainWindow {
   bool want_play_ = false;
   bool busy_ = false;
   bool again_ = false;
+  bool streaming_ = false;  // playing a build that is still rendering
   bool smoke_ = false;
   std::jthread worker_;
 };

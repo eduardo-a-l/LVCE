@@ -67,9 +67,12 @@ ExecResult execute_plan(const RenderPlan& plan, Resampler& resampler, RenderCach
 
   auto finish = [&](const Job& job, SegmentStatus status, std::shared_ptr<const AudioBuffer> audio, const std::string& message) {
     for (const std::size_t s : job.segments) result.segments[s] = SegmentResult{status, audio, message};  // distinct elements per job
-    if (options.on_progress) {
+    if (options.on_progress || options.on_segment) {
       std::lock_guard lock(progress_mutex);
-      options.on_progress(ExecProgress{++done, jobs.size()});
+      if (options.on_segment) {
+        for (const std::size_t s : job.segments) options.on_segment(s, result.segments[s]);
+      }
+      if (options.on_progress) options.on_progress(ExecProgress{++done, jobs.size()});
     }
   };
 

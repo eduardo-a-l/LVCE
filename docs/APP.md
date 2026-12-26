@@ -86,10 +86,17 @@ functions and patterns are edited in the code.
 
 ## Note menu
 
-Double-click a note to change its lyric. Right-click for: change lyric, split in two, turn into a
-rest, add a note after, or delete (later notes of the part move up). The same notes can be edited as
+Double-click a note to change its lyric. Right-click for: change lyric, split in two, add a note
+after, delete but keep the gap (a rest), or delete and close the gap (the following notes of the part
+start sooner). The same notes can be edited as
 can be dragged.
 
 Right-click empty space and choose Add note here to write a quarter note at that pitch and time
 (snapped to 16ths). This works inside a rest that follows a note, where later notes stay put, and
 after the last note of a part.
+
+## Playing while rendering
+
+On Play, a long song starts as soon as enough of it is rendered for rendering to stay ahead (judged
+by its speed so far); the rest fills in while it plays. Playing from the middle (after clicking the
+roll) and Apply changes during playback still wait for the whole song.
