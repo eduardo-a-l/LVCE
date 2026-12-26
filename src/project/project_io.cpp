@@ -75,6 +75,7 @@ Json encode_note(const Note& n) {
   if (n.expression.volume) put(o, "volume", Json(*n.expression.volume));
   if (n.expression.velocity) put(o, "velocity", Json(*n.expression.velocity));
   if (n.expression.flags) put(o, "flags", Json(*n.expression.flags));
+  if (n.expression.pan) put(o, "pan", Json(*n.expression.pan));
   return Json(std::move(o));
 }
 
@@ -210,7 +211,7 @@ Decoded<Provenance> decode_provenance(const Json& j, const std::string& path, st
 
 Decoded<Note> decode_note(const Json& j, const std::string& path, std::vector<std::string>& w) {
   if (!j.is_object()) return std::unexpected(path + ": expected an object");
-  warn_unknown(j, path, {"identity", "provenance", "start", "duration", "midi_note", "lyric", "phonetic_hint", "vibrato", "volume", "velocity", "flags"}, w);
+  warn_unknown(j, path, {"identity", "provenance", "start", "duration", "midi_note", "lyric", "phonetic_hint", "vibrato", "volume", "velocity", "flags", "pan"}, w);
   Note n;
   LVCE_TRY(id_j, need(j, path, "identity"));
   LVCE_TRY(id, decode_identity(*id_j, at(path, "identity"), w));
@@ -250,6 +251,7 @@ Decoded<Note> decode_note(const Json& j, const std::string& path, std::vector<st
   if (const Json* v = j.find("volume")) { LVCE_TRY(x, as_double(*v, at(path, "volume"))); n.expression.volume = x; }
   if (const Json* v = j.find("velocity")) { LVCE_TRY(x, as_double(*v, at(path, "velocity"))); n.expression.velocity = x; }
   if (const Json* v = j.find("flags")) { LVCE_TRY(x, as_string(*v, at(path, "flags"))); n.expression.flags = std::move(x); }
+  if (const Json* v = j.find("pan")) { LVCE_TRY(x, as_double(*v, at(path, "pan"))); n.expression.pan = x; }
   return n;
 }
 

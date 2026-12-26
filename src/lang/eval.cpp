@@ -534,7 +534,7 @@ class Evaluator {
     const auto outer_expression = expression_;
     for (const auto& a : s.annotations) {
       if (a.name == "vibrato" && !apply_vibrato(a)) return Flow::Halt;
-      if ((a.name == "volume" || a.name == "velocity" || a.name == "flags") && !apply_expression(a)) return Flow::Halt;
+      if ((a.name == "volume" || a.name == "velocity" || a.name == "flags" || a.name == "pan") && !apply_expression(a)) return Flow::Halt;
     }
     const Flow f = std::visit([&](const auto& n) { return exec_node(s, n); }, s.node);
     vibrato_ = outer_vibrato;
@@ -559,6 +559,14 @@ class Evaluator {
     }
     const auto c = to_const(value);
     const auto number = c ? detail::as_double(*c) : std::nullopt;
+    if (a.name == "pan") {
+      if (!number || !(*number >= -100 && *number <= 100)) {
+        fail("eval.invalid-expression", "@pan needs a number from -100 (left) to 100 (right)", a.span);
+        return false;
+      }
+      expression_.pan = *number;
+      return true;
+    }
     if (!number || !(*number >= 0 && *number <= 200)) {
       fail("eval.invalid-expression", "@" + a.name + " needs a number from 0 to 200", a.span);
       return false;

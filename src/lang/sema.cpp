@@ -613,7 +613,7 @@ class Analyzer {
     bool has_vibrato = false;
     std::set<std::string> given;
     for (const auto& a : s.annotations) {
-      if (a.name == "volume" || a.name == "velocity" || a.name == "flags") {
+      if (a.name == "volume" || a.name == "velocity" || a.name == "flags" || a.name == "pan") {
         const bool sounding = std::holds_alternative<NoteStmt>(s.node) || std::holds_alternative<ForStmt>(s.node) ||
                               std::holds_alternative<WhileStmt>(s.node) || std::holds_alternative<ContainerDecl>(s.node) ||
                               std::holds_alternative<ExprStmt>(s.node);
@@ -647,7 +647,7 @@ class Analyzer {
         continue;
       }
       if (a.name != "id") {
-        warn("sema.unknown-annotation", "unknown annotation '@" + a.name + "' (known: @id, @vibrato, @volume, @velocity, @flags)", a.span);
+        warn("sema.unknown-annotation", "unknown annotation '@" + a.name + "' (known: @id, @vibrato, @volume, @pan, @velocity, @flags)", a.span);
         continue;
       }
       const bool targetable = std::holds_alternative<NoteStmt>(s.node) || std::holds_alternative<RestStmt>(s.node) ||

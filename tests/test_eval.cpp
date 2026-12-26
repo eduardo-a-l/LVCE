@@ -596,3 +596,14 @@ TEST_CASE("eval: expression annotations are inherited and validated", "[lang][ev
   CHECK(bad("@flags(\"g 5\")"));
   CHECK(bad("@volume(1) @volume(2)"));
 }
+
+TEST_CASE("eval: pan is inherited like volume and limited to -100..100", "[lang][eval][expression]") {
+  const auto r = lvce::lang::compile(R"(
+    @pan(-60) track t { part p { note C4 1/4 "a"; @pan(25) note C4 1/4 "a"; } }
+  )");
+  REQUIRE_FALSE(r.has_errors());
+  CHECK(r.project.tracks[0].parts[0].notes[0].expression.pan == -60.0);
+  CHECK(r.project.tracks[0].parts[0].notes[1].expression.pan == 25.0);
+  CHECK(lvce::lang::compile("track t { part p { @pan(101) note C4 1/4; } }").has_errors());
+  CHECK(lvce::lang::compile("track t { part p { @pan(-101) note C4 1/4; } }").has_errors());
+}

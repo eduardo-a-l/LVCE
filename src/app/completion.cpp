@@ -39,7 +39,7 @@ Completion complete(std::string_view source, std::size_t cursor) {
 
   std::vector<std::string> all;
   if (out.annotation) {
-    all = {"flags", "id", "velocity", "vibrato", "volume"};
+    all = {"flags", "id", "pan", "velocity", "vibrato", "volume"};
   } else {
     all = {"break", "const", "continue", "else", "false", "fn",    "for",   "if",    "in",    "let",
            "meter", "note",  "part",     "pattern", "rest", "return", "section", "tempo", "track", "true", "while"};

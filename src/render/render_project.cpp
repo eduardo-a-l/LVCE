@@ -58,12 +58,18 @@ SongRenderResult render_project(const core::Project& project, const voicebank::V
       m.fade_out_s = seg.fade_out_s;
       m.audio = res.audio;
       m.label = seg.alias;
+      m.pan = seg.pan;
       mix_segments.push_back(std::move(m));
     }
     if (exec.cancelled > 0) add(Sev::Note, "render", "render.cancelled", "rendering was cancelled; this track is incomplete", track.name);
   }
 
-  auto mixed = mix(mix_segments, options.mix);
+  // Stereo only when something is off centre, so that other songs stay mono.
+  MixOptions mix_options = options.mix;
+  if (std::any_of(mix_segments.begin(), mix_segments.end(), [](const MixSegment& m) { return m.pan != 0.0; })) {
+    mix_options.channels = std::max<std::uint16_t>(mix_options.channels, 2);
+  }
+  auto mixed = mix(mix_segments, mix_options);
   for (const auto& d : mixed.diagnostics) {
     add(d.severity == MixDiagnostic::Severity::Note ? Sev::Note : Sev::Warning, "mix", d.code, d.message, "");
   }

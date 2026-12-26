@@ -545,3 +545,26 @@ TEST_CASE("mixer: a segment's gain scales only that segment", "[mix][gain]") {
   CHECK(m.audio.samples[50] == 0.5F);
   CHECK(m.audio.samples[150] == 0.25F);
 }
+
+TEST_CASE("mix: pan turns the far side down and leaves the centre alone", "[mix]") {
+  auto audio = std::make_shared<lvce::render::AudioBuffer>();
+  audio->sample_rate = 1000;
+  audio->channels = 1;
+  audio->samples.assign(10, 0.5F);
+  lvce::render::MixSegment s;
+  s.audible_s = 0.01;
+  s.audio = audio;
+  lvce::render::MixOptions o;
+  o.sample_rate = 1000;
+  o.channels = 2;
+  const auto sides = [&](double pan) {
+    s.pan = pan;
+    const std::vector<lvce::render::MixSegment> one{s};
+    const auto r = lvce::render::mix(one, o);
+    return std::pair{r.audio.samples[0], r.audio.samples[1]};
+  };
+  CHECK(sides(0.0) == std::pair{0.5F, 0.5F});
+  CHECK(sides(-1.0) == std::pair{0.5F, 0.0F});
+  CHECK(sides(1.0) == std::pair{0.0F, 0.5F});
+  CHECK(sides(0.5) == std::pair{0.25F, 0.5F});
+}
