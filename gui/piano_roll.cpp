@@ -88,8 +88,32 @@ void PianoRoll::paintEvent(QPaintEvent*) {
     p.setPen(Qt::NoPen);
     p.setBrush(sounding ? theme::off_white : tracks[n.track % 3]);
     p.drawRoundedRect(r, 3, 3);
+  }
+  QColor curve = theme::off_white;
+  curve.setAlpha(190);
+  p.setBrush(Qt::NoBrush);
+  p.setPen(QPen(curve, 1.3));
+  for (const auto& n : outline_.notes) {
+    if (n.pitch.size() < 2 || x_of(n.end_s) < kKeys || x_of(n.start_s) > width()) continue;
+    QPolygonF points;
+    points.reserve(static_cast<qsizetype>(n.pitch.size()));
+    const double step = (n.end_s - n.start_s) / static_cast<double>(n.pitch.size() - 1);
+    for (std::size_t i = 0; i < n.pitch.size(); ++i) {
+      points << QPointF(x_of(n.start_s + step * static_cast<double>(i)), (high_ - static_cast<double>(n.pitch[i]) + 0.5) * row);
+    }
+    p.drawPolyline(points);
+  }
+  // Lyrics go over the curve so that it does not strike them out, each on a patch of its note.
+  for (const auto& n : outline_.notes) {
+    const QRectF r = rect_of(n);
+    if (n.lyric.empty() || r.right() < kKeys || r.left() > width()) continue;
+    const bool sounding = playing_ && position_s_ >= n.start_s && position_s_ < n.end_s;
+    const QString text = QString::fromStdString(n.lyric);
+    const double wide = std::min(r.width(), static_cast<double>(p.fontMetrics().horizontalAdvance(text)) + 8);
+    p.fillRect(QRectF(r.left() + 1, r.top() + 1, std::max(0.0, wide - 1), r.height() - 2),
+               sounding ? theme::off_white : tracks[n.track % 3]);
     p.setPen(theme::charcoal);
-    p.drawText(r.adjusted(4, -3, 0, 3), Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, QString::fromStdString(n.lyric));
+    p.drawText(r.adjusted(4, -3, 0, 3), Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, text);
   }
   const double head = x_of(position_s_);
   if (head >= kKeys) p.fillRect(QRectF(head, 0, 2, height()), theme::mint);

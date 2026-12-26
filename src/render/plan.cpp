@@ -1,5 +1,7 @@
 #include <lvce/render/plan.hpp>
 
+#include <lvce/render/pitch.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -38,43 +40,6 @@ std::string file_stamp(const std::filesystem::path& p) {
 }
 
 constexpr std::size_t kMaxPitchPoints = 8000;  // keeps the command line far below the 32 KB process limit
-
-// One note of the pitch line. `glide_s` is half the length of the glide INTO this note from the
-// previous one; `linked` says there is a previous note that touches it.
-struct PitchNote {
-  core::Ticks start, end;
-  double onset_s = 0, end_s = 0;
-  int midi = 60;
-  bool linked = false;
-  double glide_s = 0;
-  std::optional<core::Vibrato> vibrato{};
-};
-
-// Vibrato of one note at time t: starts after its delay, fades in and out, and is over before the
-// glide into the next note begins (at `until`).
-double vibrato_at(const PitchNote& n, double until, double t) {
-  if (!n.vibrato) return 0.0;
-  const double start = n.onset_s + std::min(n.vibrato->delay_s, (n.end_s - n.onset_s) / 2.0);
-  if (t <= start || t >= until) return 0.0;
-  const double envelope = std::min({1.0, (t - start) / 0.15, (until - t) / 0.1});
-  return n.vibrato->depth_cents * envelope * std::sin(2.0 * 3.14159265358979323846 * n.vibrato->rate_hz * (t - start));
-}
-
-// Pitch in cents at time t, within the phrase that contains line[at].
-double pitch_at(const std::vector<PitchNote>& line, std::size_t at, double t) {
-  // Find the note of the phrase that owns t; a glide window belongs to the later note.
-  std::size_t i = at;
-  while (line[i].linked && t < line[i].onset_s - line[i].glide_s) --i;
-  while (i + 1 < line.size() && line[i + 1].linked && t >= line[i + 1].onset_s - line[i + 1].glide_s) ++i;
-  const PitchNote& n = line[i];
-  const bool glides_on = i + 1 < line.size() && line[i + 1].linked;
-  const double until = glides_on ? line[i + 1].onset_s - line[i + 1].glide_s : n.end_s;
-  const double cents = n.midi * 100.0;
-  if (!n.linked || n.glide_s <= 0.0 || t >= n.onset_s + n.glide_s) return cents + vibrato_at(n, until, t);
-  const double x = std::clamp((t - (n.onset_s - n.glide_s)) / (2.0 * n.glide_s), 0.0, 1.0);
-  const double from = line[i - 1].midi * 100.0;
-  return from + (cents - from) * (0.5 - 0.5 * std::cos(3.14159265358979323846 * x));
-}
 
 struct Candidate {
   const phonemizer::PhonemeEvent* event = nullptr;
@@ -162,14 +127,7 @@ RenderPlan plan_render(const core::TempoMap& tempo, std::span<const phonemizer::
     }
     line_of[i] = line.size() - 1;
   }
-  for (std::size_t i = 1; i < line.size(); ++i) {
-    PitchNote& n = line[i];
-    const PitchNote& before = line[i - 1];
-    n.linked = options.portamento_ms > 0.0 && before.end.value == n.start.value;
-    if (n.linked) {
-      n.glide_s = std::min({options.portamento_ms / 2000.0, (before.end_s - before.onset_s) / 2.0, (n.end_s - n.onset_s) / 2.0});
-    }
-  }
+  link_pitch_notes(line, options.portamento_ms);
 
   double min_start = 0;
   for (std::size_t i = 0; i < ordered.size(); ++i) {

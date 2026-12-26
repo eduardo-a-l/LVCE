@@ -66,4 +66,14 @@ TEST_CASE("Outline lists notes in seconds with a beat grid to the end of the bar
   CHECK(o.grid.back().time_s == 4.0);
   CHECK_FALSE(lvce::app::outline_of_source("track {", o));
   CHECK(o.notes.size() == 2);
+
+  // The pitch curve glides between touching notes and is flat elsewhere.
+  REQUIRE(lvce::app::outline_of_source("tempo 120; track t { part p { note C4 1/4 \"a\"; note E4 1/4 \"a\"; note E4 1/4 \"\"; } }", o));
+  REQUIRE(o.notes.size() == 3);
+  REQUIRE(o.notes[0].pitch.size() > 2);
+  CHECK(o.notes[0].pitch.front() == 60.0F);
+  CHECK(o.notes[0].pitch.back() > 61.0F);  // halfway up the glide at the boundary
+  CHECK(o.notes[0].pitch.back() < 63.0F);
+  CHECK(o.notes[1].pitch.back() == 64.0F);
+  CHECK(o.notes[2].pitch.empty());
 }
