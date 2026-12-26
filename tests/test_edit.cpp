@@ -32,3 +32,25 @@ TEST_CASE("edit: what cannot be changed by dragging", "[app][edit]") {
   CHECK(refused(edit(song("note C4 1/4;"), 2, 1, 65, 480, 62, 480)));  // the view is out of date
   CHECK(refused(edit("note", 1, 1, 60, 480, 62, 480)));
 }
+
+TEST_CASE("edit: lyric, split, rest and delete", "[app][edit]") {
+  using A = lvce::app::NoteAction;
+  const auto act = [](std::string source, A action, std::uint32_t column = 3, std::string_view lyric = {}) {
+    const auto made = lvce::app::act_on_note(source, {2, column, 60, 480, 60, 480}, action, lyric);
+    if (!made) return "!" + made.error();
+    for (const auto& r : *made) source.replace(r.offset, r.length, r.text);
+    return source;
+  };
+  const std::string one = song("  note C4 1/4 \"a\";");
+  CHECK(act(one, A::Lyric, 3, "か") == song("  note C4 1/4 \"か\";"));
+  CHECK(act(one, A::Lyric, 3, "a\"b") == song("  note C4 1/4 \"a\\\"b\";"));
+  CHECK(act(song("  note C4 1/4;"), A::Lyric, 3, "ka") == song("  note C4 1/4 \"ka\";"));
+  CHECK(act(one, A::Split) == song("  note C4 1/8 \"a\";\n  note C4 1/8 \"a\";"));
+  CHECK(act(song("  @volume(50) note C4 1/4;"), A::Split) == song("  @volume(50) note C4 1/8;\n  @volume(50) note C4 1/8;"));
+  CHECK(act(one, A::Rest) == song("  rest 1/4;"));
+  CHECK(act(song("  @vibrato(20) note C4 1/4 \"a\";"), A::Rest) == song("  rest 1/4;"));
+  CHECK(act(one, A::Remove) == "track t { part p {\n} }");
+  CHECK(act("track t { part p {\n  note C4 1/4; note D4 1/4;\n} }", A::Remove) == "track t { part p {\n   note D4 1/4;\n} }");
+  CHECK(act(song("  @id(\"x\") note C4 1/4;"), A::Split).starts_with("!"));
+  CHECK(act(song("  note C4 1/4 \"a\" + \"b\";"), A::Lyric, 3, "c").starts_with("!"));
+}

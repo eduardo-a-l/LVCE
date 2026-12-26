@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QContextMenuEvent>
 #include <QMouseEvent>
 
 #include <lvce/core/time.hpp>
@@ -200,6 +201,29 @@ void PianoRoll::mousePressEvent(QMouseEvent* event) {
     if (g.time_s <= time) beat = g.time_s;
   }
   on_seek(beat);
+}
+
+const app::OutlineNote* PianoRoll::note_at(QPointF at) const {
+  for (const auto& n : outline_.notes) {
+    if (visible(n) && n.line > 0 && rect_of(n).contains(at)) return &n;
+  }
+  return nullptr;
+}
+
+void PianoRoll::mouseDoubleClickEvent(QMouseEvent* event) {
+  if (event->button() != Qt::LeftButton) return;
+  drag_.reset();
+  if (const auto* n = note_at(event->position()); n && on_note_double_clicked) {
+    const app::OutlineNote note = *n;  // the outline may be replaced while it is handled
+    on_note_double_clicked(note);
+  }
+}
+
+void PianoRoll::contextMenuEvent(QContextMenuEvent* event) {
+  if (const auto* n = note_at(event->pos()); n && on_note_menu) {
+    const app::OutlineNote note = *n;
+    on_note_menu(note, event->globalPos());
+  }
 }
 
 void PianoRoll::mouseMoveEvent(QMouseEvent* event) {

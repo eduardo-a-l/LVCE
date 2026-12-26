@@ -7,6 +7,9 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QMenu>
+#include <QLineEdit>
+#include <QInputDialog>
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
@@ -72,6 +75,8 @@ class MainWindow : public QMainWindow {
     roll_ = new lvce::gui::PianoRoll;
     roll_->on_note_clicked = [this](int line, int column) { jump(line, column); };
     roll_->on_note_dragged = [this](const lvce::app::OutlineNote& note, int midi, std::int64_t ticks) { drag_note(note, midi, ticks); };
+    roll_->on_note_double_clicked = [this](const lvce::app::OutlineNote& note) { change_lyric(note); };
+    roll_->on_note_menu = [this](const lvce::app::OutlineNote& note, QPoint at) { note_menu(note, at); };
     roll_->on_seek = [this](double seconds) { seek(seconds); };
     split->addWidget(editor_);
     split->addWidget(roll_);
@@ -260,9 +265,35 @@ class MainWindow : public QMainWindow {
 
   // A drag in the piano roll becomes an edit of the code, one step of undo.
   void drag_note(const lvce::app::OutlineNote& note, int midi, std::int64_t ticks) {
+    change_code([&](std::string_view source) {
+      return lvce::app::edit_note(source, {note.line, note.column, note.midi, note.ticks, midi, ticks});
+    });
+  }
+  void note_action(const lvce::app::OutlineNote& note, lvce::app::NoteAction action, const std::string& lyric = {}) {
+    change_code([&](std::string_view source) {
+      return lvce::app::act_on_note(source, {note.line, note.column, note.midi, note.ticks, note.midi, note.ticks}, action, lyric);
+    });
+  }
+  void change_lyric(const lvce::app::OutlineNote& note) {
+    bool accepted = false;
+    const QString lyric = QInputDialog::getText(this, "Lyric", "Lyric of this note:", QLineEdit::Normal,
+                                                QString::fromStdString(note.lyric), &accepted);
+    if (accepted && lyric.toStdString() != note.lyric) note_action(note, lvce::app::NoteAction::Lyric, lyric.toStdString());
+  }
+  void note_menu(const lvce::app::OutlineNote& note, QPoint at) {
+    using A = lvce::app::NoteAction;
+    QMenu menu(this);
+    menu.addAction("Change &lyric…", this, [this, note] { change_lyric(note); });
+    menu.addAction("&Split in two", this, [this, note] { note_action(note, A::Split); });
+    menu.addAction("Turn into a &rest", this, [this, note] { note_action(note, A::Rest); });
+    menu.addAction("&Delete (later notes move up)", this, [this, note] { note_action(note, A::Remove); });
+    menu.exec(at);
+  }
+  // Makes the replacements `make` returns for the current text, as one step of undo.
+  template <typename Make>
+  void change_code(const Make& make) {
     const QByteArray source = editor_->toPlainText().toUtf8();
-    const auto made = lvce::app::edit_note({source.constData(), static_cast<std::size_t>(source.size())},
-                                           {note.line, note.column, note.midi, note.ticks, midi, ticks});
+    const auto made = make(std::string_view{source.constData(), static_cast<std::size_t>(source.size())});
     if (!made) {
       statusBar()->showMessage(QString::fromStdString(made.error()), 8000);
       return;

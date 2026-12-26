@@ -28,4 +28,15 @@ struct NoteChange {
 // it comes from a loop or function, its pitch or length is computed, or the text has changed.
 [[nodiscard]] std::expected<std::vector<Replacement>, std::string> edit_note(std::string_view source, const NoteChange& change);
 
+enum class NoteAction {
+  Lyric,   // give it the lyric passed
+  Split,   // two notes of half the length
+  Rest,    // a rest of the same length
+  Remove,  // take it out; later notes of the part move up
+};
+
+// The same for the other things done to a note. `change.new_*` are not used; `lyric` only by Lyric.
+[[nodiscard]] std::expected<std::vector<Replacement>, std::string> act_on_note(std::string_view source, const NoteChange& change,
+                                                                               NoteAction action, std::string_view lyric = {});
+
 }  // namespace lvce::app
