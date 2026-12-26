@@ -21,6 +21,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QSaveFile>
+#include <QSaveFile>
 #include <QSettings>
 #include <QSplitter>
 #include <QStatusBar>
@@ -29,6 +30,8 @@
 #include <QTimer>
 #include <QCloseEvent>
 
+#include <lvce/app/ustx.hpp>
+#include <lvce/lang/compile.hpp>
 #include <lvce/app/session.hpp>
 #include <lvce/audio/device.hpp>
 #include <lvce/audio/live.hpp>
@@ -97,6 +100,7 @@ class MainWindow : public QMainWindow {
     add(file, "&Save", QKeySequence::Save, [this] { if (save() && playing_) apply(); });
     add(file, "Save &As…", QKeySequence::SaveAs, [this] { save_as(); });
     add(file, "&Export WAV…", Qt::CTRL | Qt::Key_E, [this] { export_dialog(); });
+    add(file, "Export to Open&Utau (.ustx)…", {}, [this] { export_ustx(); });
     add(file, "&Quit", QKeySequence::Quit, [this] { close(); });
     add(song, "&Play", Qt::Key_F5, [this] { play(); });
     add(song, "S&top", Qt::Key_F6, [this] { stop(); });
@@ -250,6 +254,35 @@ class MainWindow : public QMainWindow {
   void report_more(const QString& text) {
     messages_->addItem(text);
     messages_->show();
+  }
+
+  void export_ustx() {
+    const std::string source = editor_->toPlainText().toStdString();
+    const auto song = lvce::lang::compile(source);
+    if (song.has_errors()) {
+      apply();  // lists the errors
+      return;
+    }
+    const QFileInfo info(path_);
+    const QString suggested = path_.isEmpty() ? QString("song.ustx") : info.dir().filePath(info.completeBaseName() + ".ustx");
+    const auto path = QFileDialog::getSaveFileName(this, "Export to OpenUtau", suggested, "OpenUtau project (*.ustx)");
+    if (path.isEmpty()) return;
+    lvce::app::UstxOptions options;
+    options.name = QFileInfo(path).completeBaseName().toStdString();
+    options.singer = QDir(setting("bank")).dirName().toStdString();
+    if (options.singer == ".") options.singer.clear();  // no voicebank chosen
+    const auto made = lvce::app::to_ustx(song.project, options);
+    QSaveFile file(path);
+    const auto size = static_cast<qint64>(made.text.size());
+    if (!file.open(QIODevice::WriteOnly) || file.write(made.text.data(), size) != size || !file.commit()) {
+      statusBar()->showMessage("Could not write " + QDir::toNativeSeparators(path), 8000);
+      return;
+    }
+    messages_->clear();
+    editor_->set_problems({});
+    for (const auto& w : made.warnings) messages_->addItem("export: " + QString::fromStdString(w));
+    messages_->setVisible(messages_->count() > 0);
+    statusBar()->showMessage("Exported " + QDir::toNativeSeparators(path), 8000);
   }
 
   // ---- settings ---------------------------------------------------------------------------

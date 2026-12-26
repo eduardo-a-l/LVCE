@@ -69,3 +69,10 @@ View > Piano roll tracks shows one track or all of them. It changes only what is
 Put the voicebank folders side by side (for example `Voicebanks\TETO`, `Voicebanks\Other`) and
 choose one of them in Settings; it sings every track that does not say otherwise. `voice("Other");`
 inside a track gives that track the voicebank in the folder of that name.
+
+## Export to OpenUtau
+
+File > Export to OpenUtau writes a `.ustx` file with the tracks, notes, lyrics (as kana), tempo,
+glides, vibrato, velocity, volume, the flags g/B/H/P and track pan. In OpenUtau, pick the singer and
+a matching Japanese phonemizer (VCV or CVVC for those banks) for each track. OpenUtau renders with
+its own settings, so it will not sound exactly like LVCE.
