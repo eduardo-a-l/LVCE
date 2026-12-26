@@ -51,6 +51,7 @@
 #include <lvce/render/cache.hpp>
 #include <lvce/render/external_tools.hpp>
 #include <lvce/render/render_project.hpp>
+#include <lvce/voicebank/library.hpp>
 #include <lvce/render/sample_staging.hpp>
 #include <lvce/render/tone_resampler.hpp>
 #include <lvce/voicebank/loader.hpp>
@@ -292,6 +293,11 @@ int main(int argc, char** argv) {
     std::cerr << "cannot load the voicebank at " << bank_arg << "\n";
     return 1;
   }
+  // voice("name") picks a neighbour of the chosen bank.
+  fs::path chosen = fs::absolute(path_from_utf8(bank_arg)).lexically_normal();
+  if (!chosen.has_filename()) chosen = chosen.parent_path();
+  lvce::voicebank::Library voices(chosen.parent_path());
+  opt.voices = [&voices](const std::string& name) { return voices.get(name); };
 
   // 3. Backend and cache.
   const fs::path cache_dir = cache_arg.empty() ? fs::temp_directory_path() / "lvce-cache" : path_from_utf8(cache_arg);

@@ -31,7 +31,7 @@ TEST_CASE("completion: annotations", "[app][completion]") {
   CHECK(at("@|").words == V{"flags", "id", "pan", "velocity", "vibrato", "volume"});
   CHECK(at("@v|").words == V{"velocity", "vibrato", "volume"});
   CHECK(at("@v|").annotation);
-  CHECK(at("@volume(50) note C4 1/4; vo|").words.empty());
+  CHECK(at("@volume(50) note C4 1/4; vo|").words == V{"voice"});  // not "volume", an annotation
 }
 
 TEST_CASE("completion: nothing in comments and strings", "[app][completion]") {

@@ -3,9 +3,11 @@
 // mix everything into one buffer. This is the function behind `lvce_render` and, later, behind
 // export (spec 16.4). It runs outside the audio callback.
 //
-// One voicebank is used for every track for now (selecting a bank per track from `voice("...")`
-// needs a voicebank registry that does not exist yet).
+// A track that says `voice("name")` is sung by the bank SongRenderOptions::voices returns for
+// that name; every other track uses the default bank.
 #include <cstddef>
+#include <expected>
+#include <functional>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -28,6 +30,8 @@ struct SongRenderOptions {
   ExecutorOptions exec;
   MixOptions mix;
   std::vector<std::string> only_tracks;  // render just these tracks (by name); empty = all
+  // Looks up the bank a track names. Unset: voice() is ignored with a warning.
+  std::function<std::expected<const voicebank::Voicebank*, std::string>(const std::string&)> voices{};
 };
 
 struct SongDiagnostic {
@@ -52,9 +56,10 @@ struct SongRenderResult {
   std::size_t failed = 0;
   std::size_t cancelled = 0;
   std::size_t renders_launched = 0;
+  std::size_t unvoiced_tracks = 0;  // left out because their voicebank could not be found
 
-  // True when every planned segment is in the output (nothing failed or was cancelled).
-  [[nodiscard]] bool complete() const noexcept { return failed == 0 && cancelled == 0; }
+  // True when every track and planned segment is in the output (nothing missing, failed or cancelled).
+  [[nodiscard]] bool complete() const noexcept { return failed == 0 && cancelled == 0 && unvoiced_tracks == 0; }
 };
 
 [[nodiscard]] SongRenderResult render_project(const core::Project& project, const voicebank::Voicebank& bank, Resampler& resampler,
