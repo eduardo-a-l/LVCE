@@ -40,3 +40,9 @@ Not there yet: editing in the piano roll, other visual editors, projects, a play
 After Play or Apply changes, errors (coral) and warnings (sand) are listed below the editor and
 underlined in the code; hover an underline to read the message. The underlines are replaced by the
 next build.
+
+## Pitch line
+
+The thin line in the piano roll is the pitch the renderer asks for: the glides between touching
+notes and any `@vibrato`. It does not include pitch movement that is in the voicebank's own
+recordings or that a resampler adds.
