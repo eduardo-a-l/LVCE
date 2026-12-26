@@ -4,6 +4,8 @@
 #include <cmath>
 
 #include <QMouseEvent>
+
+#include <lvce/core/time.hpp>
 #include <QPainter>
 #include <QWheelEvent>
 
@@ -19,9 +21,13 @@ bool black_key(int midi) {
 }
 }  // namespace
 
-PianoRoll::PianoRoll(QWidget* parent) : QWidget(parent) { setMinimumHeight(120); }
+PianoRoll::PianoRoll(QWidget* parent) : QWidget(parent) {
+  setMinimumHeight(120);
+  setMouseTracking(true);
+}
 
 void PianoRoll::set_outline(app::Outline outline) {
+  drag_.reset();  // the note being dragged may be gone
   outline_ = std::move(outline);
   fit_rows();
   clamp_scroll();
@@ -135,6 +141,16 @@ void PianoRoll::paintEvent(QPaintEvent*) {
     p.setPen(theme::charcoal);
     p.drawText(r.adjusted(4, -3, 0, 3), Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, text);
   }
+  if (drag_) {  // where the note would go
+    app::OutlineNote ghost = drag_->note;
+    ghost.midi = drag_->midi;
+    if (ghost.ticks > 0) {
+      ghost.end_s = ghost.start_s + (ghost.end_s - ghost.start_s) * static_cast<double>(drag_->ticks) / static_cast<double>(ghost.ticks);
+    }
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(theme::off_white, 1.5, Qt::DashLine));
+    p.drawRoundedRect(rect_of(ghost), 3, 3);
+  }
   const double head = x_of(position_s_);
   if (head >= kKeys) p.fillRect(QRectF(head, 0, 2, height()), theme::mint);
 
@@ -164,9 +180,15 @@ void PianoRoll::wheelEvent(QWheelEvent* event) {
   event->accept();
 }
 
+bool PianoRoll::on_end(const app::OutlineNote& n, QPointF at) const {
+  const QRectF r = rect_of(n);
+  return at.x() >= r.right() - std::min(7.0, r.width() / 3.0);
+}
+
 void PianoRoll::mousePressEvent(QMouseEvent* event) {
   for (const auto& n : outline_.notes) {
     if (visible(n) && n.line > 0 && rect_of(n).contains(event->position())) {
+      if (event->button() == Qt::LeftButton) drag_ = Drag{n, event->position(), on_end(n, event->position()), n.midi, n.ticks};
       if (on_note_clicked) on_note_clicked(static_cast<int>(n.line), static_cast<int>(n.column));
       return;
     }
@@ -178,6 +200,42 @@ void PianoRoll::mousePressEvent(QMouseEvent* event) {
     if (g.time_s <= time) beat = g.time_s;
   }
   on_seek(beat);
+}
+
+void PianoRoll::mouseMoveEvent(QMouseEvent* event) {
+  const QPointF at = event->position();
+  if (!drag_) {
+    bool end = false;
+    for (const auto& n : outline_.notes) end = end || (visible(n) && n.line > 0 && rect_of(n).contains(at) && on_end(n, at));
+    if (end) setCursor(Qt::SizeHorCursor);
+    else unsetCursor();
+    return;
+  }
+  const app::OutlineNote& n = drag_->note;
+  const QPointF moved = at - drag_->from;
+  drag_->midi = n.midi;
+  drag_->ticks = n.ticks;
+  if (drag_->length && std::abs(moved.x()) > 3 && n.end_s > n.start_s) {
+    // In steps of a 16th; a length off that grid (a triplet) stays until it is dragged.
+    const double seconds = n.end_s - n.start_s + moved.x() / pixels_per_second_;
+    const double ticks = seconds / (n.end_s - n.start_s) * static_cast<double>(n.ticks);
+    const std::int64_t step = core::kTicksPerQuarter / 4;
+    drag_->ticks = std::max<std::int64_t>(1, std::llround(ticks / static_cast<double>(step))) * step;
+  } else if (!drag_->length && std::abs(moved.y()) > 3) {
+    const double row = static_cast<double>(height()) / (high_ - low_ + 1);
+    drag_->midi = std::clamp(n.midi - static_cast<int>(std::lround(moved.y() / row)), 0, 127);
+  }
+  update();
+}
+
+void PianoRoll::mouseReleaseEvent(QMouseEvent* event) {
+  if (event->button() != Qt::LeftButton || !drag_) return;
+  const Drag done = *drag_;
+  drag_.reset();
+  update();
+  if ((done.midi != done.note.midi || done.ticks != done.note.ticks) && on_note_dragged) {
+    on_note_dragged(done.note, done.midi, done.ticks);
+  }
 }
 
 }  // namespace lvce::gui

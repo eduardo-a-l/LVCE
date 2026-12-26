@@ -30,6 +30,7 @@
 #include <QTimer>
 #include <QCloseEvent>
 
+#include <lvce/app/edit.hpp>
 #include <lvce/app/ustx.hpp>
 #include <lvce/lang/compile.hpp>
 #include <lvce/app/session.hpp>
@@ -70,6 +71,7 @@ class MainWindow : public QMainWindow {
     auto* split = new QSplitter(Qt::Vertical);
     roll_ = new lvce::gui::PianoRoll;
     roll_->on_note_clicked = [this](int line, int column) { jump(line, column); };
+    roll_->on_note_dragged = [this](const lvce::app::OutlineNote& note, int midi, std::int64_t ticks) { drag_note(note, midi, ticks); };
     roll_->on_seek = [this](double seconds) { seek(seconds); };
     split->addWidget(editor_);
     split->addWidget(roll_);
@@ -254,6 +256,34 @@ class MainWindow : public QMainWindow {
   void report_more(const QString& text) {
     messages_->addItem(text);
     messages_->show();
+  }
+
+  // A drag in the piano roll becomes an edit of the code, one step of undo.
+  void drag_note(const lvce::app::OutlineNote& note, int midi, std::int64_t ticks) {
+    const QByteArray source = editor_->toPlainText().toUtf8();
+    const auto made = lvce::app::edit_note({source.constData(), static_cast<std::size_t>(source.size())},
+                                           {note.line, note.column, note.midi, note.ticks, midi, ticks});
+    if (!made) {
+      statusBar()->showMessage(QString::fromStdString(made.error()), 8000);
+      return;
+    }
+    QTextCursor cursor(editor_->document());
+    cursor.beginEditBlock();
+    for (const auto& r : *made) {  // last first, so earlier offsets still hold
+      const auto from = QString::fromUtf8(source.left(static_cast<qsizetype>(r.offset))).size();
+      const auto to = QString::fromUtf8(source.left(static_cast<qsizetype>(r.offset + r.length))).size();
+      cursor.setPosition(static_cast<int>(from));
+      cursor.setPosition(static_cast<int>(to), QTextCursor::KeepAnchor);
+      cursor.insertText(QString::fromStdString(r.text));
+    }
+    cursor.endEditBlock();
+    redraw_roll();
+    if (playing_) apply();
+  }
+  // Shows the code as it is now, without waiting for it to be rendered.
+  void redraw_roll() {
+    lvce::app::Outline outline;
+    if (lvce::app::outline_of_source(editor_->toPlainText().toStdString(), outline)) roll_->set_outline(std::move(outline));
   }
 
   void export_ustx() {

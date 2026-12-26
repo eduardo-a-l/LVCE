@@ -19,6 +19,7 @@ struct OutlineNote {
   // The sung pitch in (fractional) MIDI notes, evenly spaced from start_s to end_s, with the glides
   // and vibrato the renderer uses. Empty for a silent note.
   std::vector<float> pitch;
+  std::int64_t ticks = 0;  // written length
 };
 
 struct GridLine {

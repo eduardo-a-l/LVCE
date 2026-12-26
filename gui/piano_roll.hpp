@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <optional>
 
 #include <QWidget>
 
@@ -7,8 +8,8 @@
 
 namespace lvce::gui {
 
-// Read-only view of the notes with a playback position. Wheel scrolls in time, Ctrl+wheel zooms,
-// clicking a note reports where it is written.
+// The notes with a playback position. Wheel scrolls in time, Ctrl+wheel zooms, clicking a note
+// reports where it is written; dragging it up or down, or its right end, asks for a change.
 class PianoRoll : public QWidget {
  public:
   explicit PianoRoll(QWidget* parent = nullptr);
@@ -21,12 +22,16 @@ class PianoRoll : public QWidget {
   [[nodiscard]] const std::vector<std::string>& tracks() const { return outline_.tracks; }
   [[nodiscard]] static QColor track_colour(std::size_t track);
   std::function<void(int line, int column)> on_note_clicked;
+  // A drag ended with a different pitch or length.
+  std::function<void(const app::OutlineNote& note, int midi, std::int64_t ticks)> on_note_dragged;
   std::function<void(double seconds)> on_seek;  // a click beside the notes: the beat at or before it
 
  protected:
   void paintEvent(QPaintEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;
+  void mouseMoveEvent(QMouseEvent* event) override;
+  void mouseReleaseEvent(QMouseEvent* event) override;
 
  private:
   [[nodiscard]] QRectF rect_of(const app::OutlineNote& note) const;
@@ -35,6 +40,16 @@ class PianoRoll : public QWidget {
   void fit_rows();  // the range of keys, from the shown notes
   [[nodiscard]] bool visible(const app::OutlineNote& note) const;
 
+  struct Drag {
+    app::OutlineNote note;
+    QPointF from;
+    bool length = false;  // dragging the right end; otherwise the pitch
+    int midi = 60;
+    std::int64_t ticks = 0;
+  };
+  [[nodiscard]] bool on_end(const app::OutlineNote& note, QPointF at) const;
+
+  std::optional<Drag> drag_;
   app::Outline outline_;
   std::string shown_;
   int low_ = 55;
