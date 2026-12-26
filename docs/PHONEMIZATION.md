@@ -40,6 +40,13 @@ the Phoneme Editor can show it.
 Romaji (`kana::romaji_to_kana`): Hepburn and Kunrei spellings, `n`/`nn`/`n'` for ん, doubled
 consonants (`kka`) and `tch` for っ.
 
+### VCV banks
+
+A connected note asks for `a か` (the vowel before it, or `n` after ん) first, then `か`, then `- か`
+rather than silence. In such a bank `+` sings on with `a あ` instead of repeating the consonant. A
+preutterance too long for a short previous note is shortened as UTAU does (see the render planner).
+CVVC banks are sung with their CV entries only.
+
 ### っ (sokuon)
 
 A closure, heard as silence; the next syllable is a phrase start (`- x` preferred).
@@ -64,7 +71,7 @@ legato, and romaji `kya`, `きゃ` and `キャ` give the same alias. Rendering w
 ## Not done yet
 
 - ヴ/ゔ edge cases beyond what the bank lists.
-- VCV, CVVC and ARPAbet/English banks, dictionary-based pronunciation, other languages.
+- CVVC transitions, ARPAbet/English banks, dictionary-based pronunciation, other languages.
 - Phoneme-level manual edits (timing, per-phoneme alias choice); only the note-level hint exists.
 - Selecting a phonemizer per voicebank from `character.txt`/config; for now it is explicit.
 - Multi-pitch behaviour of `+` (portamento) and the unknown `* x` aliases.

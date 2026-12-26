@@ -28,6 +28,11 @@ std::string trim(std::string_view s) {
   return std::string(s);
 }
 
+// "a か": a vowel (or n), a space, and what follows it.
+bool is_vcv(std::string_view alias) {
+  return alias.size() > 2 && alias[1] == ' ' && std::string_view("aiueon").find(alias[0]) != std::string_view::npos;
+}
+
 class Run {
  public:
   Run(const voicebank::Voicebank& bank, PhonemizeResult& out) : bank_(bank), out_(out) {}
@@ -126,8 +131,28 @@ class Run {
 
   std::optional<std::string> last_vowel() const { return last_symbol_ ? kana::vowel_of(*last_symbol_) : std::nullopt; }
 
-  // Candidate aliases, best first: after silence "- x" is preferred, in legato plain "x".
-  static std::vector<std::pair<std::string, bool>> candidates(const std::string& unit, bool after_silence) {
+  // The vowel (as VCV aliases spell it) that the previous sound ends on: a, i, u, e, o or n.
+  std::optional<char> previous_sound() const {
+    if (!last_symbol_) return std::nullopt;
+    std::string symbol = *last_symbol_;
+    if (all_ascii_letters(symbol)) {
+      const auto kana = kana::romaji_to_kana(symbol);
+      if (!kana) return std::nullopt;
+      symbol = *kana;
+    }
+    if (symbol.ends_with("ん") || symbol.ends_with("ン")) return 'n';
+    const auto v = kana::vowel_of(symbol);
+    if (!v) return std::nullopt;
+    if (*v == "あ") return 'a';
+    if (*v == "い") return 'i';
+    if (*v == "う") return 'u';
+    if (*v == "え") return 'e';
+    return 'o';
+  }
+
+  // Candidate aliases, best first. After silence: "- x", then "x". In legato: the VCV alias
+  // "a x" (after whatever vowel came before), then "x", then "- x" rather than silence.
+  std::vector<std::pair<std::string, bool>> candidates(const std::string& unit, bool after_silence) const {
     std::vector<std::string> spellings{unit};
     for (const auto& alt : {kana::to_hiragana(unit), kana::to_katakana(unit)}) {
       if (std::find(spellings.begin(), spellings.end(), alt) == spellings.end()) spellings.push_back(alt);
@@ -135,8 +160,13 @@ class Run {
     std::vector<std::pair<std::string, bool>> out;
     if (after_silence) {
       for (const auto& s : spellings) out.emplace_back("- " + s, true);
+    } else if (const auto v = previous_sound()) {
+      for (const auto& s : spellings) out.emplace_back(std::string(1, *v) + " " + s, false);
     }
     for (const auto& s : spellings) out.emplace_back(s, false);
+    if (!after_silence) {
+      for (const auto& s : spellings) out.emplace_back("- " + s, true);
+    }
     return out;
   }
 
@@ -156,7 +186,7 @@ class Run {
     return std::nullopt;
   }
 
-  static Resolved unresolved(const std::string& unit, bool after_silence) {
+  Resolved unresolved(const std::string& unit, bool after_silence) const {
     Resolved r;
     for (const auto& [cand, p] : candidates(unit, after_silence)) {
       (void)p;
@@ -201,6 +231,11 @@ class Run {
       return;
     }
     Resolved r = *last_resolved_;
+    // In a VCV bank repeating the alias would sound its consonant again: sing on with "a あ".
+    if (const auto v = last_vowel()) {
+      const auto held = resolve(*v, n.midi_note, false);
+      if (held && is_vcv(held->alias)) r = *held;
+    }
     r.phrase_start = false;
     emit(n, 0, 1, *last_symbol_, r);
     out_.events.back().continuation = true;

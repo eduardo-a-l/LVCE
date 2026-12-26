@@ -601,3 +601,17 @@ TEST_CASE("ja-cv: sokuon is a closure", "[phonemizer][ja-cv]") {
     CHECK(r.events[0].duration.value == 480);
   }
 }
+
+TEST_CASE("ja-cv: VCV banks are sung with the previous vowel", "[phonemizer][ja-cv]") {
+  TempDir d;
+  const auto bank = make_bank(d, {"- あ", "- か", "a あ", "a か", "a ん", "n あ", "o あ", "a い"});
+  const auto r = run(bank, {note(0, 480, "ka"), note(480, 480, "a"), note(960, 480, "ん"), note(1440, 480, "あ")});
+  CHECK(aliases(r) == V{"- か", "a あ", "a ん", "n あ"});
+  CHECK(r.diagnostics.empty());
+  CHECK(aliases(run(bank, {note(0, 960, "かあい")})) == V{"- か", "a あ", "a い"});
+  CHECK(aliases(run(bank, {note(0, 480, "か"), note(480, 480, "+")})) == V{"- か", "a あ"});
+  CHECK(aliases(run(bank, {note(0, 480, "か"), note(480, 480, "ー")})) == V{"- か", "a あ"});
+  // No transition from this vowel: the phrase-start alias is better than silence.
+  CHECK(aliases(run(bank, {note(0, 480, "い"), note(480, 480, "か")})) == V{"", "- か"});
+  CHECK(aliases(run(bank, {note(0, 480, "か"), note(960, 480, "あ")})) == V{"- か", "- あ"});  // after a rest
+}
