@@ -15,6 +15,11 @@ class PianoRoll : public QWidget {
 
   void set_outline(app::Outline outline);
   void set_position(double seconds, bool playing);  // follows the position while playing
+  // Shows one track's notes only; an empty name, or one the song does not have, shows all.
+  void show_track(const std::string& name);
+  [[nodiscard]] const std::string& shown_track() const { return shown_; }
+  [[nodiscard]] const std::vector<std::string>& tracks() const { return outline_.tracks; }
+  [[nodiscard]] static QColor track_colour(std::size_t track);
   std::function<void(int line, int column)> on_note_clicked;
   std::function<void(double seconds)> on_seek;  // a click beside the notes: the beat at or before it
 
@@ -27,8 +32,11 @@ class PianoRoll : public QWidget {
   [[nodiscard]] QRectF rect_of(const app::OutlineNote& note) const;
   [[nodiscard]] double x_of(double seconds) const;
   void clamp_scroll();
+  void fit_rows();  // the range of keys, from the shown notes
+  [[nodiscard]] bool visible(const app::OutlineNote& note) const;
 
   app::Outline outline_;
+  std::string shown_;
   int low_ = 55;
   int high_ = 79;
   double pixels_per_second_ = 130;
