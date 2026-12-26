@@ -1,4 +1,4 @@
-add_library(lvce_app session.cpp outline.cpp)
+add_library(lvce_app session.cpp outline.cpp completion.cpp)
 add_library(lvce::app ALIAS lvce_app)
 target_include_directories(lvce_app PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(lvce_app PUBLIC lvce::audio lvce::core PRIVATE lvce::lang lvce::render lvce::voicebank lvce_options)
