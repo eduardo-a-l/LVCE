@@ -1,5 +1,6 @@
 #include <lvce/app/edit.hpp>
 
+#include <algorithm>
 #include <numeric>
 
 #include <lvce/core/model.hpp>
@@ -73,6 +74,17 @@ std::string length_text(std::int64_t ticks) {
   return std::to_string(ticks / by) + "/" + std::to_string(whole / by);
 }
 
+// A lyric as a string literal.
+std::string string_literal(std::string_view lyric) {
+  std::string out = "\"";
+  for (const char c : lyric) {
+    if (static_cast<unsigned char>(c) < 0x20) continue;
+    if (c == '"' || c == '\\') out += '\\';
+    out += c;
+  }
+  return out + '"';
+}
+
 }  // namespace
 
 std::expected<std::vector<Replacement>, std::string> edit_note(std::string_view source, const NoteChange& change) {
@@ -121,13 +133,7 @@ std::expected<std::vector<Replacement>, std::string> act_on_note(std::string_vie
   std::vector<Replacement> out;
   switch (action) {
     case NoteAction::Lyric: {
-      std::string quoted = "\"";
-      for (const char c : lyric) {
-        if (static_cast<unsigned char>(c) < 0x20) continue;
-        if (c == '"' || c == '\\') quoted += '\\';
-        quoted += c;
-      }
-      quoted += '"';
+      const std::string quoted = string_literal(lyric);
       if (w.kind(w.after) == K::Semicolon) {
         out.push_back({length_to, 0, " " + quoted});
       } else if (w.kind(w.after) == K::StringLiteral && w.kind(w.after + 1) == K::Semicolon) {
@@ -164,6 +170,62 @@ std::expected<std::vector<Replacement>, std::string> act_on_note(std::string_vie
   std::string result(source);
   for (const auto& r : out) result.replace(r.offset, r.length, r.text);
   if (lang::compile(result).has_errors()) return std::unexpected("that would break the code (a repeated @id?); edit it by hand");
+  return out;
+}
+
+std::expected<std::vector<Replacement>, std::string> add_note(std::string_view source, const NoteChange& after, std::int64_t gap,
+                                                              std::int64_t length, int midi, std::string_view lyric) {
+  const auto found = find_note(source, after);
+  if (!found) return std::unexpected(found.error());
+  const Written& w = *found;
+  if (gap < 0 || length <= 0 || midi < 0 || midi > 127) return std::unexpected("a note cannot be added there");
+
+  std::size_t semicolon = w.keyword;
+  while (semicolon < w.tokens.size() && w.kind(semicolon) != K::Semicolon) ++semicolon;
+  if (semicolon >= w.tokens.size()) return std::unexpected("cannot tell where that note ends; edit the code");
+  const std::size_t next = semicolon + 1;
+
+  // Is a rest with a literal length written next?
+  std::int64_t rest = 0;
+  std::size_t rest_end = 0;
+  if (w.kind(next) == K::KwRest && w.kind(next + 1) == K::IntLiteral) {
+    const bool fraction = w.kind(next + 2) == K::Slash && w.kind(next + 3) == K::IntLiteral;
+    const std::size_t end = next + (fraction ? 4 : 2);
+    if (w.kind(end) == K::Semicolon) {
+      const auto number = [&](std::size_t i) { return std::get<std::int64_t>(w.tokens[i].value); };
+      rest = number(next + 1) * core::kTicksPerQuarter * 4 / (fraction ? number(next + 3) : 1);
+      rest_end = w.tokens[end].span.offset + 1;
+    }
+  }
+  const bool last = w.kind(next) == K::RBrace || w.kind(next) == K::EndOfFile;
+  if (gap > 0 && !last && gap >= rest) {
+    return std::unexpected("add notes in the rest right after a note, or after the last one");
+  }
+
+  // Lay the new statements out as the note before them is.
+  const std::size_t from = w.tokens[w.first].span.offset;
+  std::size_t line = from;
+  while (line > 0 && source[line - 1] != '\n') --line;
+  const std::string_view indent = source.substr(line, from - line);
+  const std::string between = indent.find_first_not_of(" \t") == std::string_view::npos ? "\n" + std::string(indent) : " ";
+
+  if (rest > 0 && gap < rest) length = std::min(length, rest - gap);
+  std::string added;
+  const auto say = [&](const std::string& statement) { added += (added.empty() ? "" : between) + statement; };
+  if (gap > 0) say("rest " + length_text(gap) + ";");
+  say("note " + core::note_name(midi) + " " + length_text(length) + " " + string_literal(lyric) + ";");
+  if (rest > gap + length) say("rest " + length_text(rest - gap - length) + ";");
+
+  std::vector<Replacement> out;
+  if (rest > 0 && gap < rest) {
+    const std::size_t start = w.tokens[next].span.offset;
+    out.push_back({start, rest_end - start, added});
+  } else {
+    out.push_back({w.tokens[semicolon].span.offset + 1, 0, between + added});
+  }
+  std::string result(source);
+  result.replace(out[0].offset, out[0].length, out[0].text);
+  if (lang::compile(result).has_errors()) return std::unexpected("that would break the code; edit it by hand");
   return out;
 }
 

@@ -39,4 +39,10 @@ enum class NoteAction {
 [[nodiscard]] std::expected<std::vector<Replacement>, std::string> act_on_note(std::string_view source, const NoteChange& change,
                                                                                NoteAction action, std::string_view lyric = {});
 
+// Writes a new note `gap` ticks after the end of the note `after`. A rest written there is used up,
+// so that later notes stay put; directly after a note with no rest the later ones move down.
+[[nodiscard]] std::expected<std::vector<Replacement>, std::string> add_note(std::string_view source, const NoteChange& after,
+                                                                            std::int64_t gap, std::int64_t length, int midi,
+                                                                            std::string_view lyric);
+
 }  // namespace lvce::app

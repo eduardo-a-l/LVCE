@@ -87,4 +87,9 @@ functions and patterns are edited in the code.
 ## Note menu
 
 Double-click a note to change its lyric. Right-click for: change lyric, split in two, turn into a
-rest, or delete (later notes of the part move up). The same notes can be edited as can be dragged.
+rest, add a note after, or delete (later notes of the part move up). The same notes can be edited as
+can be dragged.
+
+Right-click empty space and choose Add note here to write a quarter note at that pitch and time
+(snapped to 16ths). This works inside a rest that follows a note, where later notes stay put, and
+after the last note of a part.

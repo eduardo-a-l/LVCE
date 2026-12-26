@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <vector>
 
 #include <QContextMenuEvent>
 #include <QMouseEvent>
@@ -220,10 +222,34 @@ void PianoRoll::mouseDoubleClickEvent(QMouseEvent* event) {
 }
 
 void PianoRoll::contextMenuEvent(QContextMenuEvent* event) {
-  if (const auto* n = note_at(event->pos()); n && on_note_menu) {
+  const QPointF at = event->pos();
+  if (const auto* n = note_at(at)) {
     const app::OutlineNote note = *n;
-    on_note_menu(note, event->globalPos());
+    if (on_note_menu) on_note_menu(note, event->globalPos());
+    return;
   }
+  if (at.x() < kKeys || !on_space_menu) return;
+  const double time = scroll_s_ + (at.x() - kKeys) / pixels_per_second_;
+  const double row = static_cast<double>(height()) / (high_ - low_ + 1);
+  const int midi = std::clamp(high_ - static_cast<int>(at.y() / row), 0, 127);
+  // Of the tracks silent at that time, the one whose note before it is nearest in pitch.
+  const app::OutlineNote* before = nullptr;
+  std::vector<const app::OutlineNote*> last(outline_.tracks.size(), nullptr);
+  std::vector<bool> busy(outline_.tracks.size(), false);
+  for (const auto& n : outline_.notes) {
+    if (!visible(n) || n.track >= last.size()) continue;
+    if (n.start_s <= time && time < n.end_s) busy[n.track] = true;
+    if (n.end_s <= time && (!last[n.track] || n.end_s >= last[n.track]->end_s)) last[n.track] = &n;
+  }
+  for (std::size_t t = 0; t < last.size(); ++t) {
+    if (busy[t] || !last[t] || last[t]->line == 0 || last[t]->end_s <= last[t]->start_s) continue;
+    if (!before || std::abs(last[t]->midi - midi) < std::abs(before->midi - midi)) before = last[t];
+  }
+  if (!before) return;
+  const app::OutlineNote note = *before;
+  const double ticks = (time - note.end_s) / (note.end_s - note.start_s) * static_cast<double>(note.ticks);
+  const std::int64_t step = core::kTicksPerQuarter / 4;
+  on_space_menu(note, static_cast<std::int64_t>(ticks / static_cast<double>(step)) * step, midi, event->globalPos());
 }
 
 void PianoRoll::mouseMoveEvent(QMouseEvent* event) {

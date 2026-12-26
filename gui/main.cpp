@@ -35,6 +35,7 @@
 
 #include <lvce/app/edit.hpp>
 #include <lvce/app/ustx.hpp>
+#include <lvce/core/time.hpp>
 #include <lvce/lang/compile.hpp>
 #include <lvce/app/session.hpp>
 #include <lvce/audio/device.hpp>
@@ -77,6 +78,11 @@ class MainWindow : public QMainWindow {
     roll_->on_note_dragged = [this](const lvce::app::OutlineNote& note, int midi, std::int64_t ticks) { drag_note(note, midi, ticks); };
     roll_->on_note_double_clicked = [this](const lvce::app::OutlineNote& note) { change_lyric(note); };
     roll_->on_note_menu = [this](const lvce::app::OutlineNote& note, QPoint at) { note_menu(note, at); };
+    roll_->on_space_menu = [this](const lvce::app::OutlineNote& before, std::int64_t gap, int midi, QPoint at) {
+      QMenu menu(this);
+      menu.addAction("&Add note here", this, [&] { add_note(before, gap, midi); });
+      menu.exec(at);
+    };
     roll_->on_seek = [this](double seconds) { seek(seconds); };
     split->addWidget(editor_);
     split->addWidget(roll_);
@@ -284,10 +290,18 @@ class MainWindow : public QMainWindow {
     using A = lvce::app::NoteAction;
     QMenu menu(this);
     menu.addAction("Change &lyric…", this, [this, note] { change_lyric(note); });
+    menu.addAction("&Add a note after", this, [this, note] { add_note(note, 0, note.midi); });
     menu.addAction("&Split in two", this, [this, note] { note_action(note, A::Split); });
     menu.addAction("Turn into a &rest", this, [this, note] { note_action(note, A::Rest); });
     menu.addAction("&Delete (later notes move up)", this, [this, note] { note_action(note, A::Remove); });
     menu.exec(at);
+  }
+  // A quarter note with the lyric of the note before it.
+  void add_note(const lvce::app::OutlineNote& before, std::int64_t gap, int midi) {
+    change_code([&](std::string_view source) {
+      return lvce::app::add_note(source, {before.line, before.column, before.midi, before.ticks, before.midi, before.ticks}, gap,
+                                 lvce::core::kTicksPerQuarter, midi, before.lyric.empty() ? std::string_view("a") : before.lyric);
+    });
   }
   // Makes the replacements `make` returns for the current text, as one step of undo.
   template <typename Make>

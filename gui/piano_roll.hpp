@@ -26,6 +26,9 @@ class PianoRoll : public QWidget {
   std::function<void(const app::OutlineNote& note, int midi, std::int64_t ticks)> on_note_dragged;
   std::function<void(const app::OutlineNote& note)> on_note_double_clicked;
   std::function<void(const app::OutlineNote& note, QPoint global)> on_note_menu;
+  // A right click on empty space after `before`, the last note of that track to end by then:
+  // `gap` ticks (in 16ths) after it, at pitch `midi`.
+  std::function<void(const app::OutlineNote& before, std::int64_t gap, int midi, QPoint global)> on_space_menu;
   std::function<void(double seconds)> on_seek;  // a click beside the notes: the beat at or before it
 
  protected:
