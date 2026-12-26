@@ -83,3 +83,8 @@ Drag a note up or down to change its pitch, or drag its right end to change its 
 The code is edited, so Ctrl+Z undoes it, and later notes of the part move with a changed length.
 Only a note written once with a literal pitch and length can be dragged; notes from loops,
 functions and patterns are edited in the code.
+
+## Note menu
+
+Double-click a note to change its lyric. Right-click for: change lyric, split in two, turn into a
+rest, or delete (later notes of the part move up). The same notes can be edited as can be dragged.

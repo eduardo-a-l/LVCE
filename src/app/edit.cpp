@@ -9,7 +9,27 @@
 
 namespace lvce::app {
 
-std::expected<std::vector<Replacement>, std::string> edit_note(std::string_view source, const NoteChange& change) {
+namespace {
+
+using K = lang::TokenKind;
+
+// Where an editable note is written.
+struct Written {
+  std::vector<lang::Token> tokens;
+  std::size_t first = 0;    // the statement's first token
+  std::size_t keyword = 0;  // 'note'
+  std::size_t after = 0;    // the token after a literal length
+  bool fraction = false;    // the length is n/d
+  [[nodiscard]] K kind(std::size_t i) const { return i < tokens.size() ? tokens[i].kind : K::EndOfFile; }
+  // The length is a literal that nothing is computed from.
+  [[nodiscard]] bool plain_length() const {
+    const K next = kind(after);
+    return kind(keyword + 2) == K::IntLiteral &&
+           (next == K::Semicolon || next == K::StringLiteral || next == K::Identifier || next == K::RBrace || next == K::EndOfFile);
+  }
+};
+
+std::expected<Written, std::string> find_note(std::string_view source, const NoteChange& change) {
   const auto song = lang::compile(source);
   if (song.has_errors()) return std::unexpected("fix the errors in the code first");
 
@@ -31,42 +51,119 @@ std::expected<std::vector<Replacement>, std::string> edit_note(std::string_view 
   }
   if (note->midi_note != change.midi || note->duration.value != change.ticks) return std::unexpected(stale);
 
-  // The statement: 'note' pitch duration [lyric] ';', possibly after annotations.
-  using K = lang::TokenKind;
-  const auto tokens = lang::lex(source).tokens;
+  // The statement: annotations, then 'note' pitch duration [lyric] ';'.
+  auto tokens = lang::lex(source).tokens;
   std::size_t at = 0;
   while (at < tokens.size() && (tokens[at].span.line < change.line ||
                                 (tokens[at].span.line == change.line && tokens[at].span.column < change.column))) {
     ++at;
   }
-  while (at < tokens.size() && tokens[at].kind != K::KwNote) ++at;
-  const auto kind = [&](std::size_t i) { return i < tokens.size() ? tokens[i].kind : K::EndOfFile; };
+  Written w{std::move(tokens), at, at};
+  while (w.keyword < w.tokens.size() && w.tokens[w.keyword].kind != K::KwNote) ++w.keyword;
+  if (w.keyword >= w.tokens.size()) return std::unexpected(stale);
+  const std::size_t length = w.keyword + 2;
+  w.fraction = w.kind(length) == K::IntLiteral && w.kind(length + 1) == K::Slash && w.kind(length + 2) == K::IntLiteral;
+  w.after = length + (w.fraction ? 3 : 1);
+  return w;
+}
+
+std::string length_text(std::int64_t ticks) {
+  const std::int64_t whole = core::kTicksPerQuarter * 4;
+  const std::int64_t by = std::gcd(ticks, whole);
+  return std::to_string(ticks / by) + "/" + std::to_string(whole / by);
+}
+
+}  // namespace
+
+std::expected<std::vector<Replacement>, std::string> edit_note(std::string_view source, const NoteChange& change) {
+  const auto found = find_note(source, change);
+  if (!found) return std::unexpected(found.error());
+  const Written& w = *found;
+  const std::size_t pitch = w.keyword + 1, length = w.keyword + 2, after = w.after;
 
   std::vector<Replacement> out;
-  const std::size_t pitch = at + 1, length = at + 2;
-  const bool fraction = kind(length) == K::IntLiteral && kind(length + 1) == K::Slash && kind(length + 2) == K::IntLiteral;
-  const std::size_t after = length + (fraction ? 3 : 1);
   if (change.new_ticks != change.ticks) {
-    const K next = kind(after);
-    const bool ends = next == K::Semicolon || next == K::StringLiteral || next == K::Identifier || next == K::RBrace || next == K::EndOfFile;
-    if (kind(length) != K::IntLiteral || !ends || change.new_ticks <= 0) {
+    if (!w.plain_length() || change.new_ticks <= 0) {
       return std::unexpected("this note's length is computed; edit it in the code");
     }
-    const std::int64_t whole = core::kTicksPerQuarter * 4;
-    const std::int64_t by = std::gcd(change.new_ticks, whole);
-    const auto& first = tokens[length].span;
-    const auto& last = tokens[after - 1].span;
-    out.push_back({first.offset, last.offset + last.length - first.offset,
-                   std::to_string(change.new_ticks / by) + "/" + std::to_string(whole / by)});
+    const auto& first = w.tokens[length].span;
+    const auto& last = w.tokens[after - 1].span;
+    out.push_back({first.offset, last.offset + last.length - first.offset, length_text(change.new_ticks)});
   }
   if (change.new_midi != change.midi) {
     // The length must follow the literal directly: "C4 + 2" is computed.
-    if (kind(pitch) != K::NoteLiteral || (kind(length) != K::IntLiteral && kind(length) != K::LParen)) {
+    if (w.kind(pitch) != K::NoteLiteral || (w.kind(length) != K::IntLiteral && w.kind(length) != K::LParen)) {
       return std::unexpected("this note's pitch is computed; edit it in the code");
     }
     if (change.new_midi < 0 || change.new_midi > 127) return std::unexpected("that pitch is outside C-1 to G9");
-    out.push_back({tokens[pitch].span.offset, tokens[pitch].span.length, core::note_name(change.new_midi)});
+    out.push_back({w.tokens[pitch].span.offset, w.tokens[pitch].span.length, core::note_name(change.new_midi)});
   }
+  return out;
+}
+
+
+std::expected<std::vector<Replacement>, std::string> act_on_note(std::string_view source, const NoteChange& change, NoteAction action,
+                                                                 std::string_view lyric) {
+  const auto found = find_note(source, change);
+  if (!found) return std::unexpected(found.error());
+  const Written& w = *found;
+
+  std::size_t semicolon = w.after;
+  while (semicolon < w.tokens.size() && w.kind(semicolon) != K::Semicolon) ++semicolon;
+  if (semicolon >= w.tokens.size()) return std::unexpected("cannot tell where this note ends; edit it in the code");
+  const std::size_t from = w.tokens[w.first].span.offset;
+  const std::size_t to = w.tokens[semicolon].span.offset + 1;
+  const std::string computed = "this note's length or lyric is computed; edit it in the code";
+  if (!w.plain_length()) return std::unexpected(computed);
+  const std::size_t length_from = w.tokens[w.keyword + 2].span.offset;
+  const std::size_t length_to = w.tokens[w.after - 1].span.offset + w.tokens[w.after - 1].span.length;
+
+  std::vector<Replacement> out;
+  switch (action) {
+    case NoteAction::Lyric: {
+      std::string quoted = "\"";
+      for (const char c : lyric) {
+        if (static_cast<unsigned char>(c) < 0x20) continue;
+        if (c == '"' || c == '\\') quoted += '\\';
+        quoted += c;
+      }
+      quoted += '"';
+      if (w.kind(w.after) == K::Semicolon) {
+        out.push_back({length_to, 0, " " + quoted});
+      } else if (w.kind(w.after) == K::StringLiteral && w.kind(w.after + 1) == K::Semicolon) {
+        out.push_back({w.tokens[w.after].span.offset, w.tokens[w.after].span.length, quoted});
+      } else {
+        return std::unexpected(computed);
+      }
+      break;
+    }
+    case NoteAction::Split: {
+      if (change.ticks < 2 || change.ticks % 2 != 0) return std::unexpected("this note is too short to split");
+      const std::string half = std::string(source.substr(from, length_from - from)) + length_text(change.ticks / 2) +
+                               std::string(source.substr(length_to, to - length_to));
+      // The second goes on a line of its own if the first has one.
+      std::size_t line = from;
+      while (line > 0 && source[line - 1] != '\n') --line;
+      const std::string_view indent = source.substr(line, from - line);
+      const bool alone = indent.find_first_not_of(" \t") == std::string_view::npos;
+      out.push_back({from, to - from, half + (alone ? "\n" + std::string(indent) : " ") + half});
+      break;
+    }
+    case NoteAction::Rest: out.push_back({from, to - from, "rest " + length_text(change.ticks) + ";"}); break;
+    case NoteAction::Remove: {
+      std::size_t begin = from, end = to;
+      while (begin > 0 && (source[begin - 1] == ' ' || source[begin - 1] == '\t')) --begin;
+      // A line with nothing else on it goes altogether.
+      if ((begin == 0 || source[begin - 1] == '\n') && end < source.size() && source[end] == '\n') ++end;
+      else begin = from;
+      out.push_back({begin, end - begin, ""});
+      break;
+    }
+  }
+
+  std::string result(source);
+  for (const auto& r : out) result.replace(r.offset, r.length, r.text);
+  if (lang::compile(result).has_errors()) return std::unexpected("that would break the code (a repeated @id?); edit it by hand");
   return out;
 }
 

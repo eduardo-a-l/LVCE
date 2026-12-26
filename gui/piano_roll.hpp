@@ -24,6 +24,8 @@ class PianoRoll : public QWidget {
   std::function<void(int line, int column)> on_note_clicked;
   // A drag ended with a different pitch or length.
   std::function<void(const app::OutlineNote& note, int midi, std::int64_t ticks)> on_note_dragged;
+  std::function<void(const app::OutlineNote& note)> on_note_double_clicked;
+  std::function<void(const app::OutlineNote& note, QPoint global)> on_note_menu;
   std::function<void(double seconds)> on_seek;  // a click beside the notes: the beat at or before it
 
  protected:
@@ -32,6 +34,8 @@ class PianoRoll : public QWidget {
   void mousePressEvent(QMouseEvent* event) override;
   void mouseMoveEvent(QMouseEvent* event) override;
   void mouseReleaseEvent(QMouseEvent* event) override;
+  void mouseDoubleClickEvent(QMouseEvent* event) override;
+  void contextMenuEvent(QContextMenuEvent* event) override;
 
  private:
   [[nodiscard]] QRectF rect_of(const app::OutlineNote& note) const;
@@ -47,6 +51,7 @@ class PianoRoll : public QWidget {
     int midi = 60;
     std::int64_t ticks = 0;
   };
+  [[nodiscard]] const app::OutlineNote* note_at(QPointF at) const;
   [[nodiscard]] bool on_end(const app::OutlineNote& note, QPointF at) const;
 
   std::optional<Drag> drag_;
