@@ -38,7 +38,7 @@ Outline outline_of(const core::Project& project) {
         const core::Ticks end{start.value + n.duration.value};
         last = std::max(last, end);
         out.notes.push_back({project.tempo.to_seconds(start).value, project.tempo.to_seconds(end).value, n.midi_note, n.lyric,
-                             static_cast<std::uint32_t>(t), n.provenance.location.line, n.provenance.location.column, {}});
+                             static_cast<std::uint32_t>(t), n.provenance.location.line, n.provenance.location.column, {}, n.duration.value});
       }
     }
   }

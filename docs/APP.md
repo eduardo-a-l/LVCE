@@ -76,3 +76,10 @@ File > Export to OpenUtau writes a `.ustx` file with the tracks, notes, lyrics (
 glides, vibrato, velocity, volume, the flags g/B/H/P and track pan. In OpenUtau, pick the singer and
 a matching Japanese phonemizer (VCV or CVVC for those banks) for each track. OpenUtau renders with
 its own settings, so it will not sound exactly like LVCE.
+
+## Dragging notes
+
+Drag a note up or down to change its pitch, or drag its right end to change its length (in 16ths).
+The code is edited, so Ctrl+Z undoes it, and later notes of the part move with a changed length.
+Only a note written once with a literal pitch and length can be dragged; notes from loops,
+functions and patterns are edited in the code.
