@@ -292,8 +292,8 @@ class MainWindow : public QMainWindow {
     menu.addAction("Change &lyric…", this, [this, note] { change_lyric(note); });
     menu.addAction("&Add a note after", this, [this, note] { add_note(note, 0, note.midi); });
     menu.addAction("&Split in two", this, [this, note] { note_action(note, A::Split); });
-    menu.addAction("Turn into a &rest", this, [this, note] { note_action(note, A::Rest); });
-    menu.addAction("&Delete (later notes move up)", this, [this, note] { note_action(note, A::Remove); });
+    menu.addAction("Delete, &keep the gap", this, [this, note] { note_action(note, A::Rest); });
+    menu.addAction("&Delete and close the gap", this, [this, note] { note_action(note, A::Remove); });
     menu.exec(at);
   }
   // A quarter note with the lyric of the note before it.
