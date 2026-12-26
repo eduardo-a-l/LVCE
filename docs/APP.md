@@ -55,3 +55,11 @@ already used in the song. Enter or Tab accepts, Esc closes, Ctrl+Space opens the
 ## Panning
 
 `@pan(-100..100)` places a track, part or note from left to right, for playback and WAV export.
+
+## Copying messages
+
+Click a message, or Ctrl/Shift-click several, and press Ctrl+C; right-click offers Copy and Copy all.
+
+## One track at a time
+
+View > Piano roll tracks shows one track or all of them. It changes only what is drawn, not what plays.

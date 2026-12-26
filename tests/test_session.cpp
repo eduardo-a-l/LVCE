@@ -76,6 +76,7 @@ TEST_CASE("Outline lists notes in seconds with a beat grid to the end of the bar
   CHECK(o.notes[1].start_s == 1.0);
   CHECK(o.notes[1].end_s == 2.5);
   CHECK(o.notes[1].lyric == "a");
+  CHECK(o.tracks == std::vector<std::string>{"t"});
   REQUIRE(o.grid.size() == 9);  // two bars of 4/4 and the closing line
   CHECK(o.grid[4].bar);
   CHECK(o.grid.back().time_s == 4.0);

@@ -23,18 +23,39 @@ PianoRoll::PianoRoll(QWidget* parent) : QWidget(parent) { setMinimumHeight(120);
 
 void PianoRoll::set_outline(app::Outline outline) {
   outline_ = std::move(outline);
+  fit_rows();
+  clamp_scroll();
+  update();
+}
+
+void PianoRoll::show_track(const std::string& name) {
+  shown_ = name;
+  fit_rows();
+  update();
+}
+
+QColor PianoRoll::track_colour(std::size_t track) {
+  const QColor colours[] = {theme::teal, theme::lilac, theme::sand};
+  return colours[track % 3];
+}
+
+bool PianoRoll::visible(const app::OutlineNote& n) const {
+  if (std::find(outline_.tracks.begin(), outline_.tracks.end(), shown_) == outline_.tracks.end()) return true;
+  return n.track < outline_.tracks.size() && outline_.tracks[n.track] == shown_;
+}
+
+void PianoRoll::fit_rows() {
   int low = 127, high = 0;
   for (const auto& n : outline_.notes) {
+    if (!visible(n)) continue;
     low = std::min(low, n.midi);
     high = std::max(high, n.midi);
   }
-  if (outline_.notes.empty()) low = high = 67;
+  if (high < low) low = high = 67;
   // Some room around the notes, and at least an octave and a half.
   const int spare = std::max(4, 19 - (high - low + 1));
   low_ = std::max(0, low - spare / 2);
   high_ = std::min(127, high + (spare + 1) / 2);
-  clamp_scroll();
-  update();
 }
 
 void PianoRoll::set_position(double seconds, bool playing) {
@@ -80,13 +101,12 @@ void PianoRoll::paintEvent(QPaintEvent*) {
   p.setFont(font);
   p.setRenderHint(QPainter::Antialiasing);
   p.setClipRect(QRectF(kKeys, 0, width() - kKeys, height()));
-  const QColor tracks[] = {theme::teal, theme::lilac, theme::sand};
   for (const auto& n : outline_.notes) {
     const QRectF r = rect_of(n);
-    if (r.right() < kKeys || r.left() > width()) continue;
+    if (!visible(n) || r.right() < kKeys || r.left() > width()) continue;
     const bool sounding = playing_ && position_s_ >= n.start_s && position_s_ < n.end_s;
     p.setPen(Qt::NoPen);
-    p.setBrush(sounding ? theme::off_white : tracks[n.track % 3]);
+    p.setBrush(sounding ? theme::off_white : track_colour(n.track));
     p.drawRoundedRect(r, 3, 3);
   }
   QColor curve = theme::off_white;
@@ -94,7 +114,7 @@ void PianoRoll::paintEvent(QPaintEvent*) {
   p.setBrush(Qt::NoBrush);
   p.setPen(QPen(curve, 1.3));
   for (const auto& n : outline_.notes) {
-    if (n.pitch.size() < 2 || x_of(n.end_s) < kKeys || x_of(n.start_s) > width()) continue;
+    if (!visible(n) || n.pitch.size() < 2 || x_of(n.end_s) < kKeys || x_of(n.start_s) > width()) continue;
     QPolygonF points;
     points.reserve(static_cast<qsizetype>(n.pitch.size()));
     const double step = (n.end_s - n.start_s) / static_cast<double>(n.pitch.size() - 1);
@@ -106,12 +126,12 @@ void PianoRoll::paintEvent(QPaintEvent*) {
   // Lyrics go over the curve so that it does not strike them out, each on a patch of its note.
   for (const auto& n : outline_.notes) {
     const QRectF r = rect_of(n);
-    if (n.lyric.empty() || r.right() < kKeys || r.left() > width()) continue;
+    if (!visible(n) || n.lyric.empty() || r.right() < kKeys || r.left() > width()) continue;
     const bool sounding = playing_ && position_s_ >= n.start_s && position_s_ < n.end_s;
     const QString text = QString::fromStdString(n.lyric);
     const double wide = std::min(r.width(), static_cast<double>(p.fontMetrics().horizontalAdvance(text)) + 8);
     p.fillRect(QRectF(r.left() + 1, r.top() + 1, std::max(0.0, wide - 1), r.height() - 2),
-               sounding ? theme::off_white : tracks[n.track % 3]);
+               sounding ? theme::off_white : track_colour(n.track));
     p.setPen(theme::charcoal);
     p.drawText(r.adjusted(4, -3, 0, 3), Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, text);
   }
@@ -146,7 +166,7 @@ void PianoRoll::wheelEvent(QWheelEvent* event) {
 
 void PianoRoll::mousePressEvent(QMouseEvent* event) {
   for (const auto& n : outline_.notes) {
-    if (n.line > 0 && rect_of(n).contains(event->position())) {
+    if (visible(n) && n.line > 0 && rect_of(n).contains(event->position())) {
       if (on_note_clicked) on_note_clicked(static_cast<int>(n.line), static_cast<int>(n.column));
       return;
     }

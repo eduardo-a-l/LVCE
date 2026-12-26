@@ -42,6 +42,7 @@ Outline outline_of(const core::Project& project) {
       }
     }
   }
+  for (const auto& track : project.tracks) out.tracks.push_back(track.name);
   std::stable_sort(out.notes.begin(), out.notes.end(),
                    [](const OutlineNote& a, const OutlineNote& b) { return a.start_s < b.start_s; });
   for (std::size_t t = 0; t < project.tracks.size(); ++t) {

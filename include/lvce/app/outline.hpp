@@ -29,6 +29,7 @@ struct GridLine {
 struct Outline {
   std::vector<OutlineNote> notes;  // in order of start time
   std::vector<GridLine> grid;      // every beat up to the end of the bar holding the last note
+  std::vector<std::string> tracks{};  // names, indexed by OutlineNote::track
 };
 
 [[nodiscard]] Outline outline_of(const core::Project& project);

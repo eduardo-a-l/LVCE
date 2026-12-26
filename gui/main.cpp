@@ -7,6 +7,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -82,6 +83,9 @@ class MainWindow : public QMainWindow {
     auto* file = menuBar()->addMenu("&File");
     auto* song = menuBar()->addMenu("&Song");
     auto* view = menuBar()->addMenu("&View");
+    auto* shown = view->addMenu("Piano roll &tracks");
+    shown->addAction("&All tracks");  // replaced when the menu opens
+    build_track_menu(shown);
     auto* settings = menuBar()->addMenu("S&ettings");
     const auto add = [this](QMenu* menu, const QString& text, const QKeySequence& keys, auto slot) {
       auto* a = menu->addAction(text);
@@ -112,8 +116,21 @@ class MainWindow : public QMainWindow {
     add(settings, "Use the built-in &tone instead", {}, [this] { set_setting("resampler", {}); });
     add(settings, "Choose folder for temporary &files…", {}, [this] { choose("work", true, "Folder for renders"); });
 
-    connect(messages_, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) { jump(item); });
-    connect(messages_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { jump(item); });
+    // A click shows the place but leaves the keyboard here, so that Ctrl+C copies the message;
+    // Ctrl or Shift extend the selection. Double-click or Enter goes on to the editor.
+    connect(messages_, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) { jump(item, true); });
+    connect(messages_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
+      if (!(QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier))) jump(item, false);
+    });
+    messages_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    messages_->setContextMenuPolicy(Qt::ActionsContextMenu);
+    auto* copy = new QAction("&Copy", messages_);
+    copy->setShortcut(QKeySequence::Copy);
+    copy->setShortcutContext(Qt::WidgetShortcut);
+    connect(copy, &QAction::triggered, this, [this] { copy_messages(false); });
+    auto* copy_all = new QAction("Copy &all", messages_);
+    connect(copy_all, &QAction::triggered, this, [this] { copy_messages(true); });
+    messages_->addActions({copy, copy_all});
     connect(editor_->document(), &QTextDocument::modificationChanged, this, &QWidget::setWindowModified);
     auto* tick = new QTimer(this);
     connect(tick, &QTimer::timeout, this, [this] { update_time(); });
@@ -413,10 +430,37 @@ class MainWindow : public QMainWindow {
     time_->setText(QString("%1 %2 s%3").arg(playing_ ? "▶" : "■").arg(std::max(0.0, s), 0, 'f', 1).arg(loop_->isChecked() ? "  ·  loop" : ""));
     roll_->set_position(std::max(0.0, s), playing_);
   }
-  void jump(const QListWidgetItem* item) {
-    jump(item->data(Qt::UserRole).toInt(), item->data(Qt::UserRole + 1).toInt());
+  void jump(const QListWidgetItem* item, bool focus) {
+    jump(item->data(Qt::UserRole).toInt(), item->data(Qt::UserRole + 1).toInt(), focus);
   }
-  void jump(int line, int column_1based) {
+  void copy_messages(bool all) {
+    QStringList lines;
+    for (int i = 0; i < messages_->count(); ++i) {
+      if (all || messages_->item(i)->isSelected()) lines << messages_->item(i)->text();
+    }
+    if (!lines.isEmpty()) QApplication::clipboard()->setText(lines.join('\n'));
+  }
+  // Which track the piano roll shows. Filled when opened, since tracks follow the song.
+  void build_track_menu(QMenu* menu) {
+    connect(menu, &QMenu::aboutToShow, this, [this, menu] {
+      menu->clear();
+      const auto& names = roll_->tracks();
+      const bool chosen = std::find(names.begin(), names.end(), roll_->shown_track()) != names.end();
+      const auto entry = [this, menu](const QString& text, const std::string& name, bool checked) {
+        auto* a = menu->addAction(text, this, [this, name] { roll_->show_track(name); });
+        a->setCheckable(true);
+        a->setChecked(checked);
+        return a;
+      };
+      entry("&All tracks", {}, !chosen);
+      for (std::size_t i = 0; i < names.size(); ++i) {
+        QPixmap swatch(12, 12);
+        swatch.fill(lvce::gui::PianoRoll::track_colour(i));
+        entry(QString::fromStdString(names[i]), names[i], names[i] == roll_->shown_track())->setIcon(swatch);
+      }
+    });
+  }
+  void jump(int line, int column_1based, bool focus = true) {
     if (line <= 0) return;
     const auto block = editor_->document()->findBlockByNumber(line - 1);
     if (!block.isValid()) return;
@@ -426,7 +470,7 @@ class MainWindow : public QMainWindow {
     const int column = std::clamp(column_1based - 1, 0, static_cast<int>(points.size()));
     c.setPosition(block.position() + static_cast<int>(QString::fromUcs4(reinterpret_cast<const char32_t*>(points.constData()), column).size()));
     editor_->setTextCursor(c);
-    editor_->setFocus();
+    if (focus) editor_->setFocus();
   }
 
   lvce::gui::Editor* editor_ = nullptr;
