@@ -24,6 +24,9 @@ struct MixSegment {
   double gain = 1.0;  // linear, on top of MixOptions::gain_db
   std::shared_ptr<const AudioBuffer> audio;  // null: skipped
   std::string label;                         // for diagnostics, e.g. the alias
+  // -1 (left) .. 1 (right), for stereo output. The centre leaves both sides as they are; panning
+  // turns the far side down.
+  double pan = 0.0;
 };
 
 struct MixOptions {

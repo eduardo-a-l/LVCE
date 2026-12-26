@@ -80,6 +80,7 @@ struct Expression {
   std::optional<double> volume;      // 0..200, 100 = unchanged
   std::optional<double> velocity;    // consonant velocity 0..200, 100 = as recorded; higher is shorter
   std::optional<std::string> flags;  // resampler flags; replaces the global ones
+  std::optional<double> pan{};       // -100 (left) .. 100 (right), 0 = centre
   bool operator==(const Expression&) const = default;
 };
 

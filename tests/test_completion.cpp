@@ -28,7 +28,7 @@ TEST_CASE("completion: keywords and names in the source", "[app][completion]") {
 }
 
 TEST_CASE("completion: annotations", "[app][completion]") {
-  CHECK(at("@|").words == V{"flags", "id", "velocity", "vibrato", "volume"});
+  CHECK(at("@|").words == V{"flags", "id", "pan", "velocity", "vibrato", "volume"});
   CHECK(at("@v|").words == V{"velocity", "vibrato", "volume"});
   CHECK(at("@v|").annotation);
   CHECK(at("@volume(50) note C4 1/4; vo|").words.empty());

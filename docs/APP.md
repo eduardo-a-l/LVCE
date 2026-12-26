@@ -51,3 +51,7 @@ recordings or that a resampler adds.
 
 After `@`, or after two letters of a word, the editor lists annotation names, keywords and names
 already used in the song. Enter or Tab accepts, Esc closes, Ctrl+Space opens the list.
+
+## Panning
+
+`@pan(-100..100)` places a track, part or note from left to right, for playback and WAV export.

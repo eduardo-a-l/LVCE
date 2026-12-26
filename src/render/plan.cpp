@@ -181,6 +181,7 @@ RenderPlan plan_render(const core::TempoMap& tempo, std::span<const phonemizer::
     // means a volume change needs no re-render.
     r.volume = 100.0;
     seg.gain = e.expression.volume.value_or(100.0) / 100.0;
+    seg.pan = e.expression.pan.value_or(0.0) / 100.0;
     r.modulation = 0.0;
     r.tempo_bpm = tempo.bpm_at(e.start);
     // The pitch curve, in cents relative to this note, spanning the requested length. Resamplers need one: straycat-rs builds an

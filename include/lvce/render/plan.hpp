@@ -77,6 +77,7 @@ struct RenderSegment {
   double fade_in_s = 0;
   double fade_out_s = 0;
   double gain = 1.0;  // the note's volume, applied when mixing (see plan.cpp)
+  double pan = 0.0;   // -1 (left) .. 1 (right), also applied when mixing
   bool follows_previous = false;  // crossfades with the preceding segment
   bool precedes_next = false;     // crossfades with the following segment
   ResamplerRequest request;       // output_wav is empty: the executor chooses it

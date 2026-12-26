@@ -100,7 +100,9 @@ MixResult mix(std::span<const MixSegment> segments, const MixOptions& options) {
         g *= static_cast<float>(fade_out - j) / static_cast<float>(fade_out);
       }
       for (std::uint16_t c = 0; c < channels; ++c) {
-        acc[static_cast<std::size_t>(at * channels + c)] += src.samples[static_cast<std::size_t>(i * channels + c)] * g;
+        float side = 1.0F;
+        if (channels == 2) side = static_cast<float>(std::clamp(c == 0 ? 1.0 - s.pan : 1.0 + s.pan, 0.0, 1.0));
+        acc[static_cast<std::size_t>(at * channels + c)] += src.samples[static_cast<std::size_t>(i * channels + c)] * g * side;
       }
     }
   }

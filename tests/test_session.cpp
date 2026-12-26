@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 
@@ -46,6 +48,19 @@ TEST_CASE("Session builds audio from source, reuses the cache and reports errors
   for (const auto& m : unknown.messages) placed = placed || (m.line == 3 && m.column == 3);
   CHECK(placed);
   CHECK(unknown.messages.size() == 1);  // the whole word, once
+
+  // Panned hard left: the song is stereo and the right side is silent.
+  CHECK(first.clip->channels == 1);
+  const auto panned = (*session)->build("@pan(-100) track t { part p { note C4 1/4 \"a\"; } }", "s.lvce");
+  REQUIRE(panned.clip);
+  REQUIRE(panned.clip->channels == 2);
+  float left = 0, right = 0;
+  for (std::size_t i = 0; i + 1 < panned.clip->samples.size(); i += 2) {
+    left = std::max(left, std::fabs(panned.clip->samples[i]));
+    right = std::max(right, std::fabs(panned.clip->samples[i + 1]));
+  }
+  CHECK(left > 0.0F);
+  CHECK(right == 0.0F);
 
   const auto broken = (*session)->build("track t {\n  oops\n}", "s.lvce");
   CHECK_FALSE(broken.clip);
