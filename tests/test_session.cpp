@@ -136,3 +136,17 @@ TEST_CASE("Playback starts when rendering will stay ahead", "[app]") {
   CHECK_FALSE(lvce::app::can_start_playing(4.0, 60.0, 2.0));  // 28 s more to go
   CHECK(lvce::app::can_start_playing(40.0, 60.0, 20.0));
 }
+
+TEST_CASE("Checking the source while typing", "[app]") {
+  const auto good = lvce::app::check_source("track t { part p { note C4 1/4 \"a\"; } }");
+  CHECK(good.finished);
+  CHECK(good.errors.empty());
+  CHECK(good.outline.notes.size() == 1);
+  const auto bad = lvce::app::check_source("track t { part p {\n  note H9 1/4;\n} }");
+  REQUIRE(bad.errors.size() == 1);
+  CHECK(bad.errors[0].line == 2);
+  CHECK(bad.outline.notes.empty());
+  const auto endless = lvce::app::check_source("track t { part p { while true {} } }");
+  CHECK_FALSE(endless.finished);
+  CHECK(endless.errors.empty());
+}

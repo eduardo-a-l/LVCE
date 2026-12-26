@@ -100,3 +100,9 @@ after the last note of a part.
 On Play, a long song starts as soon as enough of it is rendered for rendering to stay ahead (judged
 by its speed so far); the rest fills in while it plays. Playing from the middle (after clicking the
 roll) and Apply changes during playback still wait for the whole song.
+
+## Feedback while typing
+
+A moment after you stop typing, errors are underlined and the first is shown in the status bar, and
+the piano roll is redrawn (unless a song is playing). With Song > Apply automatically checked, a
+change made during playback is rendered and applied by itself once the code has no errors.
