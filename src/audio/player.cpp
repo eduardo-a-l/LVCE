@@ -69,6 +69,9 @@ void Player::process(float* out, std::uint32_t frames, std::uint32_t channels) n
   const std::uint64_t loop = loop_.load();
   const std::uint64_t loop_start = loop >> 32;
   const std::uint64_t loop_end = std::min(loop & 0xFFFFFFFFu, length);
+  // Reaching the end is final until a seek or a new buffer: turning the loop on afterwards must
+  // not start the audio again behind the back of whoever saw it finish.
+  bool ended = ended_.load();
   const bool want = want_play_.load();
   std::uint64_t pos = position_.load();
 
@@ -80,8 +83,10 @@ void Player::process(float* out, std::uint32_t frames, std::uint32_t channels) n
       pos = std::min(pending, length);
       position_.store(pos);
       pending = kNoSeek;
+      ended = false;
+      ended_.store(false);  // seek() may have cleared it before the previous block set it
     }
-    const bool audible = want && pending == kNoSeek;
+    const bool audible = want && !ended && pending == kNoSeek;
     gain_ = audible ? std::min(gain_ + step_, 1.0f) : std::max(gain_ - step_, 0.0f);
     if (!audible && gain_ <= 0.0f) {
       if (pending != kNoSeek) continue;  // jump on the next frame
@@ -105,7 +110,7 @@ void Player::process(float* out, std::uint32_t frames, std::uint32_t channels) n
   position_.store(pos);
   silent_.store(gain_ <= 0.0f);
   const bool looping = loop_end > loop_start && pos <= loop_end;
-  ended_.store(length > 0 && pos >= length && !looping);
+  ended_.store(length > 0 && (ended || (pos >= length && !looping)));
   sequence_.fetch_add(1);
 }
 
