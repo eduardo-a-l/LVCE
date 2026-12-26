@@ -11,6 +11,7 @@
 #include <lvce/render/render_project.hpp>
 #include <lvce/render/sample_staging.hpp>
 #include <lvce/render/tone_resampler.hpp>
+#include <lvce/voicebank/library.hpp>
 #include <lvce/voicebank/loader.hpp>
 
 namespace lvce::app {
@@ -21,6 +22,7 @@ struct Session::Impl {
   std::unique_ptr<render::Resampler> resampler;
   render::RenderCache cache;
   render::SongRenderOptions options;
+  std::unique_ptr<voicebank::Library> voices{};  // the chosen bank's neighbours
 };
 
 namespace {
@@ -81,6 +83,10 @@ std::expected<std::unique_ptr<Session>, std::string> Session::open(const Session
   impl->options.plan.sample_rate = static_cast<int>(kSampleRate);
   impl->options.plan.resampler_id = identity;
   impl->options.mix.sample_rate = kSampleRate;
+  fs::path chosen = fs::absolute(settings.bank, ec).lexically_normal();
+  if (!chosen.has_filename()) chosen = chosen.parent_path();  // a trailing separator
+  impl->voices = std::make_unique<voicebank::Library>(chosen.parent_path());
+  impl->options.voices = [library = impl->voices.get()](const std::string& name) { return library->get(name); };
   return std::unique_ptr<Session>(new Session(std::move(impl)));
 }
 

@@ -62,6 +62,21 @@ TEST_CASE("Session builds audio from source, reuses the cache and reports errors
   CHECK(left > 0.0F);
   CHECK(right == 0.0F);
 
+  // voice("...") sings a track with a neighbouring bank folder.
+  fs::create_directories(root / "Other");
+  fs::copy_file(root / "bank" / "a.wav", root / "Other" / "b.wav");
+  std::ofstream(root / "Other" / "oto.ini", std::ios::binary) << "b.wav=b,0,20,0,10,5\n";
+  const auto two = (*session)->build(
+      "track one { part p { note C4 1/4 \"a\"; } } track two { voice(\"other\"); part p { note E4 1/4 \"b\"; } }", "s.lvce");
+  CHECK(two.complete);
+  CHECK(two.messages.empty());
+  const auto lost = (*session)->build("track one { part p { note C4 1/4 \"a\"; } } track two { voice(\"nobody\"); part p { note E4 1/4 \"b\"; } }", "s.lvce");
+  CHECK_FALSE(lost.complete);
+  CHECK(lost.clip);  // the other track still plays
+  REQUIRE(lost.messages.size() == 1);
+  CHECK(lost.messages[0].text.find("Other") != std::string::npos);  // says what there is
+  CHECK_FALSE((*session)->build("track t { voice(\"../bank\"); part p { note C4 1/4 \"a\"; } }", "s.lvce").complete);
+
   const auto broken = (*session)->build("track t {\n  oops\n}", "s.lvce");
   CHECK_FALSE(broken.clip);
   REQUIRE_FALSE(broken.messages.empty());

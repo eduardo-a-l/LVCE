@@ -42,7 +42,7 @@ Completion complete(std::string_view source, std::size_t cursor) {
     all = {"flags", "id", "pan", "velocity", "vibrato", "volume"};
   } else {
     all = {"break", "const", "continue", "else", "false", "fn",    "for",   "if",    "in",    "let",
-           "meter", "note",  "part",     "pattern", "rest", "return", "section", "tempo", "track", "true", "while"};
+           "meter", "note",  "part",     "pattern", "rest", "return", "section", "tempo", "track", "true", "voice", "while"};
     bool after_at = false;
     for (const auto& t : lexed.tokens) {
       // Not the word being typed, and not annotation names.

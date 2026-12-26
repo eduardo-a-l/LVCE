@@ -28,11 +28,23 @@ SongRenderResult render_project(const core::Project& project, const voicebank::V
       add(Sev::Note, "render", "render.cancelled", "rendering was cancelled", track.name);
       break;
     }
-    const auto phon = phonemizer->phonemize(phonemizer::collect_notes(track), bank);
+    const voicebank::Voicebank* singer = &bank;
+    if (track.voicebank_id) {
+      if (!options.voices) {
+        add(Sev::Warning, "voice", "render.voice-ignored", "voice(\"" + *track.voicebank_id + "\") is not supported here; the default voicebank is used", track.name);
+      } else if (const auto found = options.voices(*track.voicebank_id)) {
+        singer = *found;
+      } else {
+        add(Sev::Error, "voice", "render.voice-not-found", "track '" + track.name + "': " + found.error(), track.name);
+        ++out.unvoiced_tracks;
+        continue;
+      }
+    }
+    const auto phon = phonemizer->phonemize(phonemizer::collect_notes(track), *singer);
     for (const auto& d : phon.diagnostics) {
       add(d.severity == phonemizer::PhonemeDiagnostic::Severity::Note ? Sev::Note : Sev::Warning, "phonemizer", d.code, d.message, track.name, d.note);
     }
-    const auto plan = plan_render(project.tempo, phon.events, bank, options.plan);
+    const auto plan = plan_render(project.tempo, phon.events, *singer, options.plan);
     for (const auto& d : plan.diagnostics) {
       add(d.severity == PlanDiagnostic::Severity::Note ? Sev::Note : Sev::Warning, "plan", d.code, d.message, track.name, d.note);
     }

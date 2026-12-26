@@ -63,3 +63,9 @@ Click a message, or Ctrl/Shift-click several, and press Ctrl+C; right-click offe
 ## One track at a time
 
 View > Piano roll tracks shows one track or all of them. It changes only what is drawn, not what plays.
+
+## Several voicebanks
+
+Put the voicebank folders side by side (for example `Voicebanks\TETO`, `Voicebanks\Other`) and
+choose one of them in Settings; it sings every track that does not say otherwise. `voice("Other");`
+inside a track gives that track the voicebank in the folder of that name.

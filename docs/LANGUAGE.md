@@ -185,6 +185,10 @@ tracks all start at tick 0. A duration is a fraction of a whole note, 1920 ticks
 a tick: `1/3` (640) and `1/12` (160) do, `1/7` does not and is an error rather than a rounding.
 Chords are not expressible in one part yet (use parallel tracks).
 
+**Voicebanks.** `voice("name")` inside a track picks the voicebank in the folder `name` next to the
+default one (ASCII case is ignored); other tracks use the default. An unknown name is an error that
+lists the folders, and that track is left out.
+
 **Tempo and meter.** At the top level they set the initial value. Inside a track (between parts) or
 a part they take effect at the current position. All tempo changes merge into one project-wide map
 in time order; two different values at one position are a conflict (equal repeats are fine). A
